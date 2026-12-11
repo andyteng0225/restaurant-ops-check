@@ -2,7 +2,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 
 type Role = string; // 'owner'／'pending'／角色定義 id（預設 manager、staff 或自訂）
-type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'settings';
+type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'members' | 'roles' | 'templateOpen' | 'templateClose';
 interface RoleDef { id: string; name: string; permissions: PageKey[]; builtin?: boolean; }
 interface Account { id: string; email: string; name: string; role: Role; roleName?: string; permissions?: PageKey[]; active: boolean; provider?: string; sortOrder?: number | null;}
 interface TemplateItem { id: string; label: string; enabled: boolean; order: number;}
@@ -15,7 +15,14 @@ interface NotificationEvent { id: string; type: 'checkrun' | 'incident'; message
 interface StateData { account: Account; templates: { open: TemplateItem[]; close: TemplateItem[]}; checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[]; members: Account[]; roles: RoleDef[]; settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string; lineNotifyConfigured: boolean}; pairings: Pairing[]; notifications: NotificationEvent[];}
 
 const ROLE_LABEL: Record<string, string> = { owner: '老闆', manager: '店長', staff: '員工', pending: '等待指派權限'};
-const PAGE_DEFS: [PageKey, string, string][] = [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']];
+const PAGE_DEFS: [string, string, string][] = [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']];
+// 設定頁子權限：具任一即可看到「設定」分頁，設定頁只顯示被開放的卡片。
+const SETTINGS_KEYS: PageKey[] = ['members', 'roles', 'templateOpen', 'templateClose'];
+// 角色權限勾選（分兩組顯示：頁面／設定子功能）。
+const PERMISSION_GROUPS: [string, [PageKey, string][]][] = [
+['頁面', [['today', '今日總覽'], ['open', '開店檢查'], ['close', '打烊檢查'], ['incident', '異狀回報'], ['record', '營運紀錄'], ['analysis', '區間分析']]],
+['設定', [['members', '成員管理'], ['roles', '角色權限設定'], ['templateOpen', '開店檢查表範本'], ['templateClose', '打烊檢查表範本']]],
+];
 function roleLabel(role: string, roles?: RoleDef[], roleName?: string) {
 if (roleName) return roleName;
 const def = (roles || []).find((r) => r.id === role);
@@ -250,10 +257,10 @@ const prevWeekRecord = data?.dayRecords.find((r: DayRecord) => r.date === addDay
 function rate(run?: CheckRun) { if (!run ||!run.items.length) return null; const done = run.items.filter((i) => i.status!== 'na').length; const ok = run.items.filter((i) => i.status === 'ok').length; return { done, total: run.items.length, pct: Math.round((ok / Math.max(1, run.items.filter((i) => i.status!== 'na').length)) * 100)};}
 const or = rate(openRun), cr = rate(closeRun);
 const isOwner = me.role === 'owner';
-const perms: PageKey[] = me.permissions || (isOwner ? PAGE_DEFS.map(([k]) => k) : ['today', 'open', 'close', 'incident']);
+const perms: PageKey[] = me.permissions || (isOwner ? ['today', 'open', 'close', 'incident', 'record', 'analysis', ...SETTINGS_KEYS] : ['today', 'open', 'close', 'incident']);
 // 導覽依角色權限顯示；老闆維持既有四頁。沒開放的頁面不出現。
 const OWNER_TABS: [string, string, string][] = [['today', '今日總覽', '總覽'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']];
-const tabs: [string, string, string][] = isOwner ? OWNER_TABS : PAGE_DEFS.filter(([k]) => perms.includes(k));
+const tabs: [string, string, string][] = isOwner ? OWNER_TABS : PAGE_DEFS.filter(([k]) => k === 'settings' ? SETTINGS_KEYS.some((sk) => perms.includes(sk)) : perms.includes(k as PageKey));
 const activeTab = tabs.some(([k]) => k === tab) ? tab : (tabs[0]?.[0] || 'today');
 const canSeeRevenue = isOwner || perms.includes('record');
 return (
@@ -710,22 +717,27 @@ return (
 <TemplateRow key={t.id} t={t} type={type} canEdit={canEdit} index={i} onDelete={deleteItem} onSave={saveLabel} />
 ))}
 {canEdit && <div style={{ display: 'flex', gap: 6, marginTop: 8 }}><input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="新增項目…" style={{ flex: 1, minWidth: 0 }} /><button className="ghost" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={addItem}>新增</button></div>}
-{!canEdit && <p className="muted" style={{ marginTop: 8 }}>範本僅供查看，編輯需要設定頁權限。</p>}
+{!canEdit && <p className="muted" style={{ marginTop: 8 }}>範本僅供查看，編輯需要對應的範本權限。</p>}
 </div>}
 </div>
 );
 }
 
 
-// 角色權限設定（僅老闆）：所有角色都可改名、調整權限、刪除（使用中不可刪）；老闆權限固定不在此設定。
+// 角色權限設定（具「角色權限設定」子權限者可操作，老闆全部通過）：所有角色都可改名、調整權限、刪除（使用中不可刪）；老闆權限固定不在此設定。
 function PermissionChecks({ value, onChange }: { value: PageKey[]; onChange: (v: PageKey[]) => void }) {
 return (
-<div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', margin: '8px 0' }}>
-{PAGE_DEFS.map(([k, label]) => (
+<div style={{ margin: '8px 0' }}>
+{PERMISSION_GROUPS.map(([group, defs]) => (
+<div key={group} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', alignItems: 'center', marginBottom: 4 }}>
+<span className="muted" style={{ fontSize: 13, minWidth: 34 }}>{group}</span>
+{defs.map(([k, label]) => (
 <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 15, minHeight: 36 }}>
 <input type="checkbox" checked={value.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} style={{ width: 20, height: 20 }} />
 {label}
 </label>
+))}
+</div>
 ))}
 </div>
 );
@@ -759,7 +771,7 @@ const [err, setErr] = useState('');
 return (
 <div className="card">
 <div className="card-head"><h2>角色權限設定</h2></div>
-<p className="muted" style={{ margin: '8px 0 0' }}>勾選每個角色開放的頁面；沒開放的頁面不會出現在該角色的導覽，後端也會擋資料。老闆權限固定，不在此設定。</p>
+<p className="muted" style={{ margin: '8px 0 0' }}>勾選每個角色開放的頁面與設定子功能；沒開放的不會出現在該角色的導覽與設定頁，後端也會擋資料。老闆權限固定，不在此設定。</p>
 {roles.length === 0 && <p className="muted" style={{ marginTop: 12 }}>目前沒有任何角色，請在下方新增角色後，再指派給成員。</p>}
 {roles.map((r: RoleDef) => <RoleRow key={r.id} role={r} reload={reload} setMsg={setMsg} />)}
 <div style={{ borderTop: '1px dashed #e5ddd0', paddingTop: 14, marginTop: 4 }}>
@@ -775,7 +787,11 @@ return (
 
 function SettingsView({ me, data, reload, setMsg}: any) {
 const isOwner = me.role === 'owner';
-const canEditTemplates = isOwner || (me.permissions || []).includes('settings');
+const myPerms: PageKey[] = me.permissions || [];
+const canMembers = isOwner || myPerms.includes('members');
+const canRoles = isOwner || myPerms.includes('roles');
+const canTemplateOpen = isOwner || myPerms.includes('templateOpen');
+const canTemplateClose = isOwner || myPerms.includes('templateClose');
 const roles: RoleDef[] = data.roles || [];
 const [googleId, setGoogleId] = useState(data.settings.googleClientId || ''); const [lineId, setLineId] = useState(data.settings.lineChannelId || ''); const [saved, setSaved] = useState(false);
 const [memberSaved, setMemberSaved] = useState(false);
@@ -800,7 +816,7 @@ const [lineOwnerId, setLineOwnerId] = useState(data.settings.lineOwnerUserId || 
 const [lineSaved, setLineSaved] = useState(false);
 return (
 <div>
-{isOwner && <div className="card">
+{canMembers && <div className="card">
 <div className="card-head">
 <h2>成員管理</h2>
 <button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>
@@ -814,9 +830,9 @@ return (
 : data.members.map((m: Account) => (
 <div key={m.id} data-member-row style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 56, position: 'relative', background: '#fff' }}>
 <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name} · {roleLabel(m.role, roles, m.roleName)} {!m.active? '· 已停用': ''}</span>
-{isOwner && m.id!== me.id && <>
+{m.id!== me.id && (isOwner || m.role !== 'owner') && <>
 <select value={(m.role === 'owner' || roles.some((r) => r.id === m.role)) ? m.role : ''} onChange={async (e) => { if (!e.target.value) return; setMemberSaved(false); try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 96, flexShrink: 0, padding: '8px 6px'}}>
-<option value="" disabled>請選職位</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="owner">老闆</option>
+<option value="" disabled>請選職位</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}{isOwner && <option value="owner">老闆</option>}
 </select>
 <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={async () => { if (!window.confirm(`確定要刪除 ${m.name} 嗎？刪除後該帳號將無法再登入。`)) return; setMemberSaved(false); try { await api('/api/members', { id: m.id }, 'DELETE'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>刪除</button>
 </>}
@@ -842,9 +858,9 @@ return <div key={p.code} style={{ borderTop: '1px solid #eee', padding: '8px 0',
 </>}
 </div>
 </div>}
-{isOwner && <RolePermissionsCard roles={roles} reload={reload} setMsg={setMsg} />}
-<TemplateList type="open" title="開店檢查表範本" items={data.templates.open} canEdit={canEditTemplates} reload={reload} setMsg={setMsg} />
-<TemplateList type="close" title="打烊檢查表範本" items={data.templates.close} canEdit={canEditTemplates} reload={reload} setMsg={setMsg} />
+{canRoles && <RolePermissionsCard roles={roles} reload={reload} setMsg={setMsg} />}
+{canTemplateOpen && <TemplateList type="open" title="開店檢查表範本" items={data.templates.open} canEdit={true} reload={reload} setMsg={setMsg} />}
+{canTemplateClose && <TemplateList type="close" title="打烊檢查表範本" items={data.templates.close} canEdit={true} reload={reload} setMsg={setMsg} />}
 {isOwner && <div className="card"><h2>LINE 通知老闆</h2>
 <p className="muted">開店／打烊檢查完成、以及高嚴重程度異狀回報時，會用 LINE 通知老闆。需另建 LINE Messaging API 頻道（與 LINE 登入頻道不同），並把該頻道的權杖設在 Vercel 環境變數，權杖不存放在網站裡。</p>
 <label>老闆 LINE 使用者 ID</label>

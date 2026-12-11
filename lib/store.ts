@@ -4,18 +4,22 @@ import path from 'path';
 // 資料結構：單一 JSON，保存 accounts / sessions / 範本 / 紀錄。
 // role：'owner'（老闆）／'pending'（等待指派）／角色定義 id（預設 'manager' 店長、'staff' 員工，或自訂角色 id；預設角色也可被老闆刪除）。
 export type Role = string;
-export type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'settings';
-export const PAGE_KEYS: PageKey[] = ['today', 'open', 'close', 'incident', 'record', 'analysis', 'settings'];
+// 權限鍵：前六個是頁面，後四個是設定頁子功能（成員管理／角色權限設定／開店範本／打烊範本），可個別授權。
+export type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'members' | 'roles' | 'templateOpen' | 'templateClose';
+export const PAGE_KEYS: PageKey[] = ['today', 'open', 'close', 'incident', 'record', 'analysis', 'members', 'roles', 'templateOpen', 'templateClose'];
+export const SETTINGS_KEYS: PageKey[] = ['members', 'roles', 'templateOpen', 'templateClose'];
 export interface RoleDef { id: string; name: string; permissions: PageKey[]; builtin?: boolean; }
 export function defaultRoles(): RoleDef[] {
   return [
-    { id: 'manager', name: '店長', permissions: ['today', 'open', 'close', 'incident', 'record', 'settings'], builtin: true },
+    { id: 'manager', name: '店長', permissions: ['today', 'open', 'close', 'incident', 'record', 'templateOpen', 'templateClose'], builtin: true },
     { id: 'staff', name: '員工', permissions: ['today', 'open', 'close', 'incident'], builtin: true },
   ];
 }
 export function sanitizePermissions(v: unknown): PageKey[] {
   if (!Array.isArray(v)) return [];
-  return PAGE_KEYS.filter((k) => v.includes(k));
+  // 舊版籠統的「設定」權限自動轉成開店＋打烊範本兩個子權限（維持原行為）。
+  const expanded = v.includes('settings') ? [...v, 'templateOpen', 'templateClose'] : v;
+  return PAGE_KEYS.filter((k) => expanded.includes(k));
 }
 // 帳號的開放頁面：老闆全部；pending 無；其餘依角色定義，角色已被刪除（定義不存在）則無任何權限。
 export function permissionsFor(data: StoreData, acc: { role: string }): PageKey[] {

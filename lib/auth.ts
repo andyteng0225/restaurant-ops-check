@@ -42,8 +42,8 @@ export function sessionCookie(token: string) {
 export function publicAccount(a: Account, data?: StoreData) {
   return { id: a.id, email: a.email, name: a.name, role: a.role, roleName: data ? roleNameFor(data, a.role) : undefined, permissions: data ? permissionsFor(data, a) : undefined, active: a.active, provider: a.provider || 'email', createdAt: a.createdAt, sortOrder: typeof a.sortOrder === 'number' ? a.sortOrder : null };
 }
-// 依角色權限擋 API：沒有該頁面權限回 403（老闆全部通過）。
+// 依角色權限擋 API：沒有該權限回 403（老闆全部通過）。
 export function requirePermission(data: StoreData, acc: Account, page: PageKey): Account | Response {
-  if (!permissionsFor(data, acc).includes(page)) return Response.json({ error: '你的角色沒有此頁面的權限' }, { status: 403 });
+  if (!permissionsFor(data, acc).includes(page)) return Response.json({ error: '你的角色沒有此功能的權限' }, { status: 403 });
   return acc;
 }

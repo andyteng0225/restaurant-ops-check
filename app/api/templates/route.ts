@@ -1,13 +1,13 @@
 import { loadData, saveData, uid } from '@/lib/store';
 import { getSessionAccount, requireAssigned, requirePermission } from '@/lib/auth';
-// 範本編輯：具設定頁權限者可操作（老闆全部通過）。新增 / 更新（排序）/ 刪除
+// 範本編輯：依種類分別授權——開店範本需「開店檢查表範本」子權限、打烊範本需「打烊檢查表範本」子權限（老闆全部通過）。新增 / 更新（排序）/ 刪除
 export async function POST(req: Request) {
   const acc = await getSessionAccount();
   const r = requireAssigned(acc); if (r instanceof Response) return r;
   const { type, label } = await req.json().catch(() => ({}));
   if (!['open', 'close'].includes(type) || !label) return Response.json({ error: '資料不完整' }, { status: 400 });
   const data = await loadData();
-  const p = requirePermission(data, r, 'settings'); if (p instanceof Response) return p;
+  const p = requirePermission(data, r, type === 'open' ? 'templateOpen' : 'templateClose'); if (p instanceof Response) return p;
   const list = data.templates[type as 'open' | 'close'];
   list.push({ id: uid(), label: String(label), enabled: true, order: list.length + 1 });
   await saveData(data); return Response.json({ ok: true });
@@ -18,7 +18,7 @@ export async function PATCH(req: Request) {
   const { type, id, label, enabled, order, orderIds } = await req.json().catch(() => ({}));
   if (!['open', 'close'].includes(type)) return Response.json({ error: '資料不完整' }, { status: 400 });
   const data = await loadData();
-  const p = requirePermission(data, r, 'settings'); if (p instanceof Response) return p;
+  const p = requirePermission(data, r, type === 'open' ? 'templateOpen' : 'templateClose'); if (p instanceof Response) return p;
   const list = data.templates[type as 'open' | 'close'];
   // 整批排序：orderIds 為項目 id 陣列，依序寫入 order；未列入的排後面。
   if (Array.isArray(orderIds)) {
@@ -45,8 +45,9 @@ export async function DELETE(req: Request) {
   const acc = await getSessionAccount();
   const r = requireAssigned(acc); if (r instanceof Response) return r;
   const { type, id } = await req.json().catch(() => ({}));
+  if (!['open', 'close'].includes(type)) return Response.json({ error: '資料不完整' }, { status: 400 });
   const data = await loadData();
-  const p = requirePermission(data, r, 'settings'); if (p instanceof Response) return p;
+  const p = requirePermission(data, r, type === 'open' ? 'templateOpen' : 'templateClose'); if (p instanceof Response) return p;
   const key = type as 'open' | 'close';
   data.templates[key] = data.templates[key].filter((x) => x.id !== id);
   data.templates[key].forEach((x, i) => (x.order = i + 1));

@@ -1,14 +1,15 @@
 import { loadData, saveData, todayStr } from '@/lib/store';
-import { getSessionAccount, requireOwner } from '@/lib/auth';
+import { getSessionAccount, requireAssigned, requirePermission } from '@/lib/auth';
 
-// 僅老闆：產生一組 6 位數字配對碼（隨機、不重複、一次使用）。
+// 具「成員管理」子權限者可產生一組 6 位數字配對碼（老闆全部通過；隨機、不重複、一次使用）。
 export async function POST(req: Request) {
   const acc = await getSessionAccount();
-  const r = requireOwner(acc); if (r instanceof Response) return r;
+  const r = requireAssigned(acc); if (r instanceof Response) return r;
+  const data = await loadData();
+  const p = requirePermission(data, r, 'members'); if (p instanceof Response) return p;
   const { role, name } = await req.json().catch(() => ({}));
   const trimmedName = String(name || '').trim();
   if (!trimmedName) return Response.json({ error: '請填寫成員名稱' }, { status: 400 });
-  const data = await loadData();
   if (!data.roles.some((x) => x.id === role)) {
     return Response.json({ error: data.roles.length === 0 ? '尚無角色，請先在角色權限設定新增角色' : '請選擇角色' }, { status: 400 });
   }

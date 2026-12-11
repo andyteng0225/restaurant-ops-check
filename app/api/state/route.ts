@@ -23,7 +23,8 @@ export async function GET() {
     roles: data.roles,
     templates: data.templates,
     checkRuns, incidents, dayRecords,
-    members: r.role === 'owner' ? bySortOrder(data.accounts).map((a) => publicAccount(a, data)) : bySortOrder(data.accounts.filter((a) => a.active && a.role !== 'pending')).map((a) => publicAccount(a, data)),
+    // 具「成員管理」子權限者（含老闆）拿得到完整成員清單（含等待指派）；其餘只拿已指派成員（供異狀指派處理人）。
+    members: perms.includes('members') ? bySortOrder(data.accounts).map((a) => publicAccount(a, data)) : bySortOrder(data.accounts.filter((a) => a.active && a.role !== 'pending')).map((a) => publicAccount(a, data)),
     settings: r.role === 'owner'
       ? {
           googleClientId: cfg.googleClientId,
@@ -33,7 +34,7 @@ export async function GET() {
           lineNotifyConfigured: !!process.env.LINE_MESSAGING_ACCESS_TOKEN,
         }
       : { googleClientId: '', lineChannelId: '', lineOwnerUserId: '', lineNotifyConfigured: false },
-    pairings: r.role === 'owner' ? (data.pairings || []) : [],
+    pairings: perms.includes('members') ? (data.pairings || []) : [],
     // 最近 20 筆通知紀錄（新到舊），僅老闆可見。
     notifications: r.role === 'owner' ? (data.notifications || []).slice(-20).reverse() : [],
   });
