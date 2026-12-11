@@ -707,7 +707,7 @@ return (
 <h2>{title}</h2>
 {canEdit && <button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>}
 </div>
-{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>按住整列（或右邊三條橫線）上下拖曳調整順序，排好按「完成」儲存。</p>}
+{sortMode && <p className="muted" style={{ margin: '0 0 4px' }}>按住整列（或右邊三條橫線）上下拖曳調整順序，排好按「完成」儲存。</p>}
 {sortSaved && !sortMode && <p style={{ color: '#16a34a', margin: '8px 0 0' }}>已儲存</p>}
 {sortMode
 ? <SortableList items={sortList} onReorder={applySortList} rowStyle={(t: TemplateItem) => ({ opacity: t.enabled ? 1 : 0.5 })} renderRow={(t: TemplateItem, i: number) => (<>
@@ -794,11 +794,11 @@ const [err, setErr] = useState('');
 return (
 <div className="card">
 <div className="card-head"><h2>角色權限設定</h2></div>
-<p className="muted" style={{ margin: '8px 0 0' }}>勾選每個角色開放的頁面與設定子功能；沒開放的不會出現在該角色的導覽與設定頁，後端也會擋資料。老闆的成員管理與角色權限設定必帶，其餘勾選只控制老闆自己畫面顯示。</p>
+<p className="muted" style={{ margin: '0 0 12px' }}>勾選每個角色開放的頁面與設定子功能；沒開放的不會出現在該角色的導覽與設定頁，後端也會擋資料。老闆的成員管理與角色權限設定必帶，其餘勾選只控制老闆自己畫面顯示。</p>
 {isOwner && <OwnerRow ownerPages={ownerPages} reload={reload} setMsg={setMsg} />}
 {roles.length === 0 && <p className="muted" style={{ marginTop: 12 }}>目前沒有任何角色，請在下方新增角色後，再指派給成員。</p>}
 {roles.map((r: RoleDef) => <RoleRow key={r.id} role={r} reload={reload} setMsg={setMsg} />)}
-<div style={{ borderTop: '1px dashed #e5ddd0', paddingTop: 14, marginTop: 4 }}>
+<div style={{ borderTop: '1px solid #eee', paddingTop: 14 }}>
 <h3 style={{ margin: '0 0 8px' }}>新增自訂角色</h3>
 <input value={newName} onChange={(e) => { setNewName(e.target.value); setErr(''); }} placeholder="角色名稱，例如：副店長、工讀生" />
 <PermissionChecks value={newPerms} onChange={setNewPerms} />
@@ -846,7 +846,7 @@ return (
 <h2>成員管理</h2>
 <button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>
 </div>
-{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>按住整列（或右邊三條橫線）上下拖曳調整順序，排好按「完成」儲存。</p>}
+{sortMode && <p className="muted" style={{ margin: '0 0 4px' }}>按住整列（或右邊三條橫線）上下拖曳調整順序，排好按「完成」儲存。</p>}
 {sortMode
 ? <SortableList items={sortList} onReorder={applySortList} renderRow={(m: Account) => (<>
 <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name} · {roleLabel(m.role, roles, m.roleName)} {!m.active ? '· 已停用' : ''}</span>
@@ -864,7 +864,7 @@ return (
 </div>
 ))}
 {memberSaved && !sortMode && <p style={{ color: '#16a34a', marginTop: 8 }}>已儲存</p>}
-<div style={{ borderTop: '1px solid #eee', marginTop: 16, paddingTop: 16 }}>
+<div style={{ borderTop: '1px solid #eee', marginTop: 4, paddingTop: 14 }}>
 <h3 style={{ margin: '0 0 8px' }}>新增成員</h3>
 <p className="muted" style={{ marginTop: 0 }}>產生一組 6 位數字配對碼，抄給對方；對方註冊登入後在等待畫面輸入配對碼，就自動取得你設定的角色。配對碼只能用一次。</p>
 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center'}}>
