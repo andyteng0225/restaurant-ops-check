@@ -182,14 +182,13 @@ return (
 {msg && <p style={{ color: '#dc2626'}}>{msg}</p>}
 {activeTab === 'today' && (
 <div>
-<div className={`stat-grid ${isOwner ? '' : 'cols-3'}`}>
+<div className="stat-grid">
 <div className="card"><div className="muted">開店完成率</div><div className="stat">{or? `${or.pct}%`: '未提交'}</div><div className="muted">{or? `${or.done}/${or.total} 項已檢查`: '今日尚未提交開店檢查表'}</div></div>
 <div className="card"><div className="muted">打烊完成率</div><div className="stat">{cr? `${cr.pct}%`: '未提交'}</div><div className="muted">{cr? `${cr.done}/${cr.total} 項已檢查`: '今日尚未提交打烊檢查表'}</div></div>
 {isOwner && <div className="card"><div className="muted">今日營業額</div><div className="stat">NT$ {(todayRecord?.revenue || 0).toLocaleString()}</div><div className="muted">來客 {todayRecord?.guests || 0} 人 · 訂單 {todayRecord?.orders || 0} 筆</div></div>}
 <div className="card"><div className="muted">未處理異狀</div><div className="stat">{openIncidents.length} 件</div><div className="muted">{openIncidents.filter((i: Incident) => i.severity === 'high').length} 件高嚴重程度</div></div>
 </div>
 {isOwner && openIncidents.length > 0 && <div className="card"><h3>未處理異狀提醒</h3>{openIncidents.slice(0, 5).map((i: Incident) => <p key={i.id}>{i.area} — {i.description}（{i.date}）</p>)}</div>}
-{(!openRun ||!closeRun) && <div className="card"><p className="muted">今日尚有檢查表未提交：{!openRun? '開店 ': ''}{!closeRun? '打烊': ''}</p></div>}
 </div>
 )}
 {(activeTab === 'open' || activeTab === 'close') && data && <ChecklistView type={activeTab} data={data} reload={reload} setMsg={setMsg} />}
