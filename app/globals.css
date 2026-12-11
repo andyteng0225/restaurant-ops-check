@@ -88,3 +88,8 @@ button.ghost.active-chip { background: #b45309; color: #fff; border-color: #b453
 
 /* 資料匯出下載連結（長得像按鈕） */
 a.download-link { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; color: #222; }
+
+/* 卡片標題列：標題左、按鈕右，垂直置中；分隔線在整列下方不穿過按鈕 */
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: nowrap; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid #eee; }
+.card-head h2 { margin: 0; line-height: 1.2; min-width: 0; }
+.card-head button { flex-shrink: 0; white-space: nowrap; align-self: center; }

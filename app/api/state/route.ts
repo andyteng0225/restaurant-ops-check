@@ -1,4 +1,4 @@
-import { loadData, getOAuthConfig } from '@/lib/store';
+import { loadData, getOAuthConfig, permissionsFor } from '@/lib/store';
 import { getSessionAccount, requireAssigned, publicAccount } from '@/lib/auth';
 export async function GET() {
   const acc = await getSessionAccount();
@@ -7,20 +7,23 @@ export async function GET() {
   const data = await loadData();
   const cfg = getOAuthConfig(data);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  // 依角色過濾資料：員工看不到營運數字與歷史檢查紀錄；店長可看營運紀錄，
-  // 但只拿得到今日檢查紀錄，拼不出完整區間分析；老闆拿完整資料。
-  const checkRuns = r.role === 'owner' ? data.checkRuns : data.checkRuns.filter((x) => x.date === today);
-  const dayRecords = r.role === 'staff' ? [] : data.dayRecords;
+  // 依角色權限過濾資料：沒區間分析權限只拿得到今日檢查紀錄；沒營運紀錄權限拿不到 dayRecords；
+  // 沒異狀／總覽權限拿不到異狀清單；老闆拿完整資料。
+  const perms = permissionsFor(data, r);
+  const checkRuns = perms.includes('analysis') ? data.checkRuns : data.checkRuns.filter((x) => x.date === today);
+  const dayRecords = perms.includes('record') ? data.dayRecords : [];
+  const incidents = (perms.includes('incident') || perms.includes('today')) ? data.incidents : [];
   // 成員依老闆排的順序（sortOrder）回傳；尚未排序的新帳號排最後、維持原相對順序。
   const bySortOrder = (list: typeof data.accounts) => list
     .map((a, i) => ({ a, i }))
     .sort((x, y) => ((x.a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (y.a.sortOrder ?? Number.MAX_SAFE_INTEGER)) || (x.i - y.i))
     .map((x) => x.a);
   return Response.json({
-    account: publicAccount(r),
+    account: publicAccount(r, data),
+    roles: data.roles,
     templates: data.templates,
-    checkRuns, incidents: data.incidents, dayRecords,
-    members: r.role === 'owner' ? bySortOrder(data.accounts).map(publicAccount) : bySortOrder(data.accounts.filter((a) => a.active && a.role !== 'pending')).map(publicAccount),
+    checkRuns, incidents, dayRecords,
+    members: r.role === 'owner' ? bySortOrder(data.accounts).map((a) => publicAccount(a, data)) : bySortOrder(data.accounts.filter((a) => a.active && a.role !== 'pending')).map((a) => publicAccount(a, data)),
     settings: r.role === 'owner'
       ? {
           googleClientId: cfg.googleClientId,

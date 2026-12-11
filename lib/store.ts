@@ -2,10 +2,44 @@ import fs from 'fs';
 import path from 'path';
 
 // 資料結構：單一 JSON，保存 accounts / sessions / 範本 / 紀錄。
-export type Role = 'owner' | 'manager' | 'staff' | 'pending';
+// role：'owner'（老闆）／'pending'（等待指派）／角色定義 id（內建 'manager' 店長、'staff' 員工，或自訂角色 id）。
+export type Role = string;
+export type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'settings';
+export const PAGE_KEYS: PageKey[] = ['today', 'open', 'close', 'incident', 'record', 'analysis', 'settings'];
+export interface RoleDef { id: string; name: string; permissions: PageKey[]; builtin?: boolean; }
+export function defaultRoles(): RoleDef[] {
+  return [
+    { id: 'manager', name: '店長', permissions: ['today', 'open', 'close', 'incident', 'record', 'settings'], builtin: true },
+    { id: 'staff', name: '員工', permissions: ['today', 'open', 'close', 'incident'], builtin: true },
+  ];
+}
+export function sanitizePermissions(v: unknown): PageKey[] {
+  if (!Array.isArray(v)) return [];
+  return PAGE_KEYS.filter((k) => v.includes(k));
+}
+// 帳號的開放頁面：老闆全部；pending 無；其餘依角色定義，定義遺失時退回內建預設（相容舊資料）。
+export function permissionsFor(data: StoreData, acc: { role: string }): PageKey[] {
+  if (acc.role === 'owner') return [...PAGE_KEYS];
+  if (acc.role === 'pending') return [];
+  const def = (data.roles || []).find((r) => r.id === acc.role);
+  if (def) return sanitizePermissions(def.permissions);
+  const fallback = defaultRoles().find((r) => r.id === acc.role);
+  return fallback ? [...fallback.permissions] : [];
+}
+export function hasPermission(data: StoreData, acc: { role: string }, page: PageKey): boolean {
+  return permissionsFor(data, acc).includes(page);
+}
+export function roleNameFor(data: StoreData, role: string): string {
+  if (role === 'owner') return '老闆';
+  if (role === 'pending') return '等待指派權限';
+  const def = (data.roles || []).find((r) => r.id === role);
+  if (def) return def.name;
+  const fallback = defaultRoles().find((r) => r.id === role);
+  return fallback ? fallback.name : role;
+}
 export interface Account { id: string; email: string; name: string; passwordHash: string; salt: string; role: Role; active: boolean; provider?: 'email' | 'google' | 'line'; lineUserId?: string; createdAt: string; sortOrder?: number; }
 // 配對碼：老闆新增成員時產生，6 位數字、一次使用；pending 帳號輸入後自動取得對應角色。
-export interface Pairing { code: string; role: 'manager' | 'staff'; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null; }
+export interface Pairing { code: string; role: string; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null; }
 export interface Session { token: string; accountId: string; expiresAt: string; }
 export interface TemplateItem { id: string; label: string; enabled: boolean; order: number; }
 export interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' | 'na'; note: string; photoUrl?: string; }
@@ -21,6 +55,7 @@ export interface StoreData {
   settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string };
   pairings: Pairing[];
   notifications: NotificationEvent[];
+  roles: RoleDef[];
 }
 
 const OPEN_DEFAULT = ['店內外環境清潔完成，地面無垃圾雜物','招牌、燈光、空調、音響設備正常運作','收銀機、POS 系統與發票機正常','今日菜單、特餐與售完品項已確認','食材備料充足，效期與冷藏溫度正常','餐具、杯具、紙巾等耗材補充完成','員工出勤確認，制服儀容整齊','洗手間清潔完成，備品充足','開店前安全檢查：瓦斯、電源、消防設備正常','今日營業目標與注意事項已向團隊說明'];
@@ -37,6 +72,7 @@ export function defaultData(): StoreData {
     settings: { googleClientId: '', lineChannelId: '', lineOwnerUserId: '' },
     pairings: [],
     notifications: [],
+    roles: defaultRoles(),
   };
 }
 
@@ -60,6 +96,13 @@ export function normalizeData(raw: any): StoreData {
   if (!Array.isArray(data.incidents)) data.incidents = [];
   if (!Array.isArray(data.dayRecords)) data.dayRecords = [];
   if (!data.templates || !Array.isArray(data.templates.open) || !Array.isArray(data.templates.close)) data.templates = base.templates;
+  // 舊資料沒有角色定義時補內建店長／員工；有定義但缺內建角色也補上（不覆蓋老闆已調整的權限）。
+  if (!Array.isArray(data.roles)) data.roles = defaultRoles();
+  for (const def of defaultRoles()) {
+    if (!data.roles.some((r: any) => r && r.id === def.id)) data.roles.push(def);
+  }
+  data.roles = data.roles.filter((r: any) => r && typeof r.id === 'string' && typeof r.name === 'string')
+    .map((r: any) => ({ id: r.id, name: r.name, permissions: sanitizePermissions(r.permissions), builtin: !!r.builtin || r.id === 'manager' || r.id === 'staff' }));
   return data;
 }
 

@@ -21,7 +21,13 @@ export async function PATCH(req: Request) {
   const m = data.accounts.find((a) => a.id === id);
   if (!m) return Response.json({ error: '找不到成員' }, { status: 404 });
   if (m.id === r.id && role && role !== 'owner') return Response.json({ error: '不能變更自己的老闆身分' }, { status: 400 });
-  if (role && ['owner', 'manager', 'staff', 'pending'].includes(role)) m.role = role;
+  if (role) {
+    if (m.role === 'owner' && role !== 'owner' && data.accounts.filter((a) => a.role === 'owner').length <= 1) {
+      return Response.json({ error: '不能變更唯一老闆的角色' }, { status: 400 });
+    }
+    if (role === 'owner' || role === 'pending' || data.roles.some((x) => x.id === role)) m.role = role;
+    else return Response.json({ error: '角色不存在' }, { status: 400 });
+  }
   if (active !== undefined) { if (m.id === r.id && active === false) return Response.json({ error: '不能停用自己' }, { status: 400 }); m.active = !!active; }
   await saveData(data); return Response.json({ ok: true });
 }

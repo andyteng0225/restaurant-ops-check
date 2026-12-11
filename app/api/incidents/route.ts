@@ -1,5 +1,5 @@
 import { loadData, saveData, uid, todayStr, type StoreData} from '@/lib/store';
-import { getSessionAccount, requireAssigned} from '@/lib/auth';
+import { getSessionAccount, requireAssigned, requirePermission} from '@/lib/auth';
 import { notifyOwner} from '@/lib/notify';
 
 // photoUrl 只接受 https 網址（Blob）或圖片 data URL（inline 退回），長度設上限。
@@ -24,6 +24,7 @@ const r = requireAssigned(acc); if (r instanceof Response) return r;
 const { area, severity, description, date, photoUrl, assigneeId} = await req.json().catch(() => ({}));
 if (!area ||!description || !['low', 'medium', 'high'].includes(severity)) return Response.json({ error: '請填寫區域、嚴重程度與描述'}, { status: 400});
 const data = await loadData();
+const p = requirePermission(data, r, 'incident'); if (p instanceof Response) return p;
 let assignee: string | null = null;
 if (assigneeId!== undefined) {
 const resolved = resolveAssignee(data, assigneeId);
@@ -70,6 +71,7 @@ if (status === undefined && assigneeId === undefined) {
 return Response.json({ error: '資料不完整'}, { status: 400});
 }
 const data = await loadData();
+const p = requirePermission(data, r, 'incident'); if (p instanceof Response) return p;
 const inc = data.incidents.find((x) => x.id === id);
 if (!inc) return Response.json({ error: '找不到該異狀'}, { status: 404});
 if (assigneeId!== undefined) {

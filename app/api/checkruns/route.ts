@@ -1,5 +1,5 @@
 import { loadData, saveData, uid, todayStr, type CheckItem} from '@/lib/store';
-import { getSessionAccount, requireAssigned} from '@/lib/auth';
+import { getSessionAccount, requireAssigned, requirePermission} from '@/lib/auth';
 import { notifyOwner} from '@/lib/notify';
 
 // photoUrl 只接受 https 網址（Blob）或圖片 data URL（inline 退回），長度設上限。
@@ -27,6 +27,7 @@ if (photoUrl) item.photoUrl = photoUrl;
 return item;
 });
 const data = await loadData();
+const p = requirePermission(data, r, type); if (p instanceof Response) return p;
 const d = String(date || todayStr());
 const run = { id: uid(), type, date: d, accountId: r.id, items: cleanItems, submittedAt: new Date().toISOString()};
 // 同日同類覆寫為最新一筆

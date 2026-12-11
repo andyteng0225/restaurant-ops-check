@@ -1,4 +1,4 @@
-import { uid } from '@/lib/store';
+import { loadData, permissionsFor, uid } from '@/lib/store';
 import { getSessionAccount, requireAssigned } from '@/lib/auth';
 
 // 照片上傳：前端先壓縮成 base64 data URL 再 POST { dataUrl }。
@@ -11,6 +11,10 @@ const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', '
 export async function POST(req: Request) {
   const acc = await getSessionAccount();
   const r = requireAssigned(acc); if (r instanceof Response) return r;
+  const perms = permissionsFor(await loadData(), r);
+  if (!perms.includes('open') && !perms.includes('close') && !perms.includes('incident')) {
+    return Response.json({ error: '你的角色沒有上傳照片的權限' }, { status: 403 });
+  }
   const { dataUrl } = await req.json().catch(() => ({}));
   if (typeof dataUrl !== 'string') return Response.json({ error: '請提供照片資料' }, { status: 400 });
   const m = dataUrl.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/);

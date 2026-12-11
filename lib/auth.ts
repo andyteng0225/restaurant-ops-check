@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
-import { loadData, type Account } from './store';
+import { loadData, permissionsFor, roleNameFor, type Account, type PageKey, type StoreData } from './store';
 
 export function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString('hex');
@@ -39,6 +39,11 @@ export function sessionCookie(token: string) {
   const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   return { name: 'session', value: token, httpOnly: true, path: '/', expires: d, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production' };
 }
-export function publicAccount(a: Account) {
-  return { id: a.id, email: a.email, name: a.name, role: a.role, active: a.active, provider: a.provider || 'email', createdAt: a.createdAt, sortOrder: typeof a.sortOrder === 'number' ? a.sortOrder : null };
+export function publicAccount(a: Account, data?: StoreData) {
+  return { id: a.id, email: a.email, name: a.name, role: a.role, roleName: data ? roleNameFor(data, a.role) : undefined, permissions: data ? permissionsFor(data, a) : undefined, active: a.active, provider: a.provider || 'email', createdAt: a.createdAt, sortOrder: typeof a.sortOrder === 'number' ? a.sortOrder : null };
+}
+// 依角色權限擋 API：沒有該頁面權限回 403（老闆全部通過）。
+export function requirePermission(data: StoreData, acc: Account, page: PageKey): Account | Response {
+  if (!permissionsFor(data, acc).includes(page)) return Response.json({ error: '你的角色沒有此頁面的權限' }, { status: 403 });
+  return acc;
 }

@@ -1,18 +1,26 @@
 'use client';
 import { useEffect, useState, useCallback, useRef } from 'react';
 
-type Role = 'owner' | 'manager' | 'staff' | 'pending';
-interface Account { id: string; email: string; name: string; role: Role; active: boolean; provider?: string; sortOrder?: number | null;}
+type Role = string; // 'owner'／'pending'／角色定義 id（內建 manager、staff 或自訂）
+type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'settings';
+interface RoleDef { id: string; name: string; permissions: PageKey[]; builtin?: boolean; }
+interface Account { id: string; email: string; name: string; role: Role; roleName?: string; permissions?: PageKey[]; active: boolean; provider?: string; sortOrder?: number | null;}
 interface TemplateItem { id: string; label: string; enabled: boolean; order: number;}
 interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' | 'na'; note: string; photoUrl?: string;}
 interface CheckRun { id: string; type: 'open' | 'close'; date: string; accountId: string; items: CheckItem[]; submittedAt: string;}
 interface Incident { id: string; date: string; area: string; severity: 'low' | 'medium' | 'high'; description: string; status: 'open' | 'in_progress' | 'resolved'; createdAt: string; assigneeId?: string | null; photoUrl?: string;}
 interface DayRecord { id: string; date: string; revenue: number; guests: number; orders: number; note: string;}
-interface Pairing { code: string; role: 'manager' | 'staff'; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null;}
+interface Pairing { code: string; role: string; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null;}
 interface NotificationEvent { id: string; type: 'checkrun' | 'incident'; message: string; status: 'sent' | 'skipped' | 'failed'; createdAt: string;}
-interface StateData { account: Account; templates: { open: TemplateItem[]; close: TemplateItem[]}; checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[]; members: Account[]; settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string; lineNotifyConfigured: boolean}; pairings: Pairing[]; notifications: NotificationEvent[];}
+interface StateData { account: Account; templates: { open: TemplateItem[]; close: TemplateItem[]}; checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[]; members: Account[]; roles: RoleDef[]; settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string; lineNotifyConfigured: boolean}; pairings: Pairing[]; notifications: NotificationEvent[];}
 
-const ROLE_LABEL: Record<Role, string> = { owner: '老闆', manager: '店長', staff: '員工', pending: '等待指派權限'};
+const ROLE_LABEL: Record<string, string> = { owner: '老闆', manager: '店長', staff: '員工', pending: '等待指派權限'};
+const PAGE_DEFS: [PageKey, string, string][] = [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']];
+function roleLabel(role: string, roles?: RoleDef[], roleName?: string) {
+if (roleName) return roleName;
+const def = (roles || []).find((r) => r.id === role);
+return def ? def.name : (ROLE_LABEL[role] || role);
+}
 const SEV_LABEL = { low: '低', medium: '中', high: '高'};
 const INCIDENT_STATUS_LABEL: Record<Incident['status'], string> = { open: '未處理', in_progress: '處理中', resolved: '已處理'};
 const CHECK_STATUS_LABEL: Record<CheckItem['status'], string> = { ok: '正常', issue: '有問題', na: '不適用'};
@@ -155,14 +163,14 @@ async function redeem() {
 setErr(''); setOk('');
 try {
 const j = await api('/api/pairings/redeem', { code });
-setOk(`配對成功，已取得「${ROLE_LABEL[j.account.role as Role]}」權限，正在進入…`);
+setOk(`配對成功，已取得「${roleLabel(j.account.role, undefined, j.account.roleName)}」權限，正在進入…`);
 await reload();
 } catch (e: any) { setErr(e.message); }
 }
 return (
 <main style={{ maxWidth: 720, margin: '0 auto', padding: 24}}>
 <h1>開店通 OpenCheck</h1>
-<div className="card"><p>嗨，{me.name}</p><p>你的帳號為「等待指派權限」，請等待老闆在設定頁指派為店長或員工後再使用。</p>
+<div className="card"><p>嗨，{me.name}</p><p>你的帳號為「等待指派權限」，請等待老闆在設定頁指派角色後再使用。</p>
 <p>或者向老闆索取 6 位數配對碼，輸入後即可自動取得權限：</p>
 <label>6 位數配對碼</label>
 <input value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErr(''); setOk(''); }} inputMode="numeric" placeholder="例如 123456" style={{ marginBottom: 8, letterSpacing: 4, fontSize: 18 }} />
@@ -242,20 +250,18 @@ const prevWeekRecord = data?.dayRecords.find((r: DayRecord) => r.date === addDay
 function rate(run?: CheckRun) { if (!run ||!run.items.length) return null; const done = run.items.filter((i) => i.status!== 'na').length; const ok = run.items.filter((i) => i.status === 'ok').length; return { done, total: run.items.length, pct: Math.round((ok / Math.max(1, run.items.filter((i) => i.status!== 'na').length)) * 100)};}
 const or = rate(openRun), cr = rate(closeRun);
 const isOwner = me.role === 'owner';
-// 依角色顯示分頁：[key, 桌機標籤, 手機短標籤]
-const ROLE_TABS: Record<string, [string, string, string][]> = {
-staff: [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀']],
-manager: [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀'], ['record', '營運紀錄', '紀錄'], ['settings', '設定', '設定']],
-owner: [['today', '今日總覽', '總覽'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']],
-};
-const tabs = ROLE_TABS[me.role as string] || ROLE_TABS.staff;
-const activeTab = tabs.some(([k]) => k === tab) ? tab : 'today';
+const perms: PageKey[] = me.permissions || (isOwner ? PAGE_DEFS.map(([k]) => k) : ['today', 'open', 'close', 'incident']);
+// 導覽依角色權限顯示；老闆維持既有四頁。沒開放的頁面不出現。
+const OWNER_TABS: [string, string, string][] = [['today', '今日總覽', '總覽'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']];
+const tabs: [string, string, string][] = isOwner ? OWNER_TABS : PAGE_DEFS.filter(([k]) => perms.includes(k));
+const activeTab = tabs.some(([k]) => k === tab) ? tab : (tabs[0]?.[0] || 'today');
+const canSeeRevenue = isOwner || perms.includes('record');
 return (
 <main className="app-main">
 <header className="app-header">
 <div className="brand"><span className="brand-mark"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#b45309" /><path d="M9 16.5 13.5 21 23 11" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg></span><span><span className="brand-name">開店通 OpenCheck</span><span className="brand-sub">餐廳每日營運查核</span></span></div>
 <div className="user-area">
-<span className="user-chip"><span className="user-name">{me.name}</span><span className="role-badge">{ROLE_LABEL[me.role as Role]}</span></span>
+<span className="user-chip"><span className="user-name">{me.name}</span><span className="role-badge">{roleLabel(me.role, data?.roles, me.roleName)}</span></span>
 <button className="ghost small logout-btn" onClick={async () => { await api('/api/auth/logout', {}); setMe(null);}}>登出</button>
 </div>
 </header>
@@ -266,7 +272,7 @@ return (
 <div className="stat-grid">
 <div className="card"><div className="muted">開店完成率</div><div className="stat">{or? `${or.pct}%`: '未提交'}</div><div className="muted">{or? `${or.done}/${or.total} 項已檢查`: '今日尚未提交開店檢查表'}</div></div>
 <div className="card"><div className="muted">打烊完成率</div><div className="stat">{cr? `${cr.pct}%`: '未提交'}</div><div className="muted">{cr? `${cr.done}/${cr.total} 項已檢查`: '今日尚未提交打烊檢查表'}</div></div>
-{isOwner && <div className="card"><div className="muted">今日營業額</div><div className="stat">NT$ {(todayRecord?.revenue || 0).toLocaleString()}</div><div className="muted">來客 {todayRecord?.guests || 0} 人 · 訂單 {todayRecord?.orders || 0} 筆</div><div className="muted">客單價 {todayRecord ? fmtAvg(todayRecord.revenue, todayRecord.guests) : '—'}</div><div className="muted">營業額較上週同一天 {todayRecord ? <Diff cur={todayRecord.revenue} prev={prevWeekRecord?.revenue} unit="NT$ " /> : '今日尚無紀錄'}</div></div>}
+{canSeeRevenue && <div className="card"><div className="muted">今日營業額</div><div className="stat">NT$ {(todayRecord?.revenue || 0).toLocaleString()}</div><div className="muted">來客 {todayRecord?.guests || 0} 人 · 訂單 {todayRecord?.orders || 0} 筆</div><div className="muted">客單價 {todayRecord ? fmtAvg(todayRecord.revenue, todayRecord.guests) : '—'}</div><div className="muted">營業額較上週同一天 {todayRecord ? <Diff cur={todayRecord.revenue} prev={prevWeekRecord?.revenue} unit="NT$ " /> : '今日尚無紀錄'}</div></div>}
 <div className="card"><div className="muted">未處理異狀</div><div className="stat">{openIncidents.length} 件</div><div className="muted">{openIncidents.filter((i: Incident) => i.severity === 'high').length} 件高嚴重程度</div></div>
 </div>
 {isOwner && openIncidents.length > 0 && <div className="card"><h3>未處理異狀提醒</h3>{openIncidents.slice(0, 5).map((i: Incident) => <p key={i.id}>{i.area} — {i.description}（{i.date}）</p>)}</div>}
@@ -330,7 +336,7 @@ return (
 <div className="card"><h2>回報異狀</h2>
 <label>區域</label><select value={area} onChange={(e) => setArea(e.target.value)} style={{ marginBottom: 8}}>{['內場', '外場', '櫃檯', '洗手間', '倉庫', '其他'].map((a) => <option key={a}>{a}</option>)}</select>
 <label>嚴重程度</label><select value={severity} onChange={(e) => setSeverity(e.target.value)} style={{ marginBottom: 8}}><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select>
-<label>處理人</label><select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} style={{ marginBottom: 8}}><option value="">未指派</option>{assignees.map((m) => <option key={m.id} value={m.id}>{m.name}（{ROLE_LABEL[m.role]}）</option>)}</select>
+<label>處理人</label><select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} style={{ marginBottom: 8}}><option value="">未指派</option>{assignees.map((m) => <option key={m.id} value={m.id}>{m.name}（{roleLabel(m.role, data.roles, m.roleName)}）</option>)}</select>
 <label>描述</label><textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} placeholder="請描述異狀…" style={{ marginBottom: 8}} />
 <label>照片（選填）</label><div style={{ marginBottom: 8 }}><PhotoPicker value={photoUrl} onChange={setPhotoUrl} /></div>
 <button className="primary" onClick={submit}>送出回報</button>
@@ -555,7 +561,7 @@ return (<g key={d}>
 }
 
 // 範本單列：老闆可直接編輯文字（textarea 自動高度、完整顯示不截斷），改了出現「儲存」，存好顯示綠色已儲存；只保留刪除。
-function TemplateRow({ t, type, isOwner, index, onDelete, onSave }: any) {
+function TemplateRow({ t, type, canEdit, index, onDelete, onSave }: any) {
 const [draft, setDraft] = useState(t.label);
 const [saved, setSaved] = useState(false);
 const [saving, setSaving] = useState(false);
@@ -566,30 +572,101 @@ const dirty = draft.trim() !== '' && draft.trim() !== t.label;
 return (
 <div style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '6px 0', borderTop: '1px solid #eee', opacity: t.enabled ? 1 : 0.5, flexWrap: 'nowrap' }}>
 <span className="muted" style={{ minWidth: 28, flexShrink: 0 }}>{index + 1}.</span>
-{isOwner
+{canEdit
 ? <textarea ref={taRef} value={draft} rows={1} onChange={(e) => { setDraft(e.target.value); setSaved(false); }} style={{ flex: 1, minWidth: 0, resize: 'none', overflow: 'hidden', lineHeight: 1.4 }} aria-label="範本項目文字" />
 : <span style={{ flex: 1, minWidth: 0 }}>{t.label}</span>}
 {!t.enabled && <span className="muted" style={{ flexShrink: 0 }}>（已停用）</span>}
-{isOwner && dirty && <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} disabled={saving} onClick={async () => { setSaving(true); const ok = await onSave(type, t.id, draft.trim()); setSaving(false); if (ok) setSaved(true); }}>{saving ? '儲存中…' : '儲存'}</button>}
+{canEdit && dirty && <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} disabled={saving} onClick={async () => { setSaving(true); const ok = await onSave(type, t.id, draft.trim()); setSaving(false); if (ok) setSaved(true); }}>{saving ? '儲存中…' : '儲存'}</button>}
 {saved && !dirty && <span style={{ color: '#16a34a', fontWeight: 700, flexShrink: 0 }}>已儲存</span>}
-{isOwner && <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => onDelete(type, t)}>刪除</button>}
+{canEdit && <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => onDelete(type, t)}>刪除</button>}
 </div>
 );
 }
 
-// 範本清單（開店／打烊各一份，排序模式互不干擾）：排序拖曳把手 ≡ 以 pointer events 實作，手機觸控可拖。
-function TemplateList({ type, title, items, isOwner, reload, setMsg }: any) {
+
+// 共用排序拖曳清單（成員管理、開店範本、打烊範本共用）。
+// 修復 iPhone 拖不動：
+//  - 舊實作拖曳中即時重排 DOM，iOS Safari 會對被搬動的 pointer capture 元素發 pointercancel，拖曳直接中斷；
+//    新實作拖曳中完全不動 DOM 順序，只用 transform 讓被拖列跟隨手指、其他列動畫讓位，放開才真正換序。
+//  - 整列可拖（不只 44px 把手），列與把手都設 touch-action:none，避免 iOS 把垂直拖曳當頁面捲動攔截。
+//  - 關閉文字選取與 iOS 長按 callout；把手加大到 56px 並加底色，明確可抓。
+function DragHandle() {
+return <span aria-label="拖曳排序" style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 56, height: 56, margin: '-6px -4px -6px 0', fontSize: 28, lineHeight: 1, color: '#555', background: '#f6f4ef', borderRadius: 10, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' } as any}>≡</span>;
+}
+function SortableList({ items, onReorder, rowStyle, renderRow }: any) {
+const [drag, setDrag] = useState<{ id: string; dy: number; target: number } | null>(null);
+const dragRef = useRef<{ id: string; pointerId: number; startY: number; startIndex: number; heights: number[]; centers: number[]; dy: number; target: number } | null>(null);
+const listRef = useRef<HTMLDivElement | null>(null);
+const itemsRef = useRef<any[]>(items);
+itemsRef.current = items;
+function targetFor(d: any, dy: number) {
+const center = d.centers[d.startIndex] + dy;
+let target = 0;
+d.centers.forEach((c: number, i: number) => { if (i !== d.startIndex && center > c) target++; });
+return target;
+}
+function onDown(e: any, item: any, index: number) {
+if (dragRef.current) return;
+const box = listRef.current; if (!box) return;
+const rows = Array.from(box.querySelectorAll('[data-sort-row]')) as HTMLElement[];
+if (rows.length !== itemsRef.current.length) return;
+const rects = rows.map((r) => r.getBoundingClientRect());
+e.preventDefault();
+dragRef.current = { id: item.id, pointerId: e.pointerId, startY: e.clientY, startIndex: index, heights: rects.map((r) => r.height), centers: rects.map((r) => r.top + r.height / 2), dy: 0, target: index };
+setDrag({ id: item.id, dy: 0, target: index });
+try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+}
+function onMove(e: any) {
+const d = dragRef.current; if (!d || e.pointerId !== d.pointerId) return;
+e.preventDefault();
+const dy = e.clientY - d.startY;
+const target = targetFor(d, dy);
+d.dy = dy; d.target = target;
+setDrag({ id: d.id, dy, target });
+}
+function onUp(e: any) {
+const d = dragRef.current; if (!d || e.pointerId !== d.pointerId) return;
+dragRef.current = null; setDrag(null);
+if (d.target !== d.startIndex) {
+const next = [...itemsRef.current];
+const [moved] = next.splice(d.startIndex, 1);
+next.splice(d.target, 0, moved);
+onReorder(next);
+}
+}
+return (
+<div ref={listRef}>
+{items.map((item: any, i: number) => {
+const isDrag = !!drag && drag.id === item.id;
+let shift = 0;
+if (drag && !isDrag) {
+const d = dragRef.current;
+const h = d ? d.heights[items.findIndex((x: any) => x.id === drag.id)] : 0;
+const start = items.findIndex((x: any) => x.id === drag.id);
+if (start >= 0 && start < drag.target && i > start && i <= drag.target) shift = -h;
+else if (start >= 0 && drag.target < start && i >= drag.target && i < start) shift = h;
+}
+return (
+<div key={item.id} data-sort-row={item.id} data-dragging={isDrag ? 'true' : undefined}
+onPointerDown={(e) => onDown(e, item, i)} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+onContextMenu={(e) => e.preventDefault()}
+style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 64, position: 'relative', background: '#fff', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', cursor: isDrag ? 'grabbing' : 'grab', transform: isDrag ? `translateY(${drag!.dy}px) scale(1.02)` : shift ? `translateY(${shift}px)` : undefined, transition: isDrag ? 'none' : 'transform 160ms ease', zIndex: isDrag ? 10 : undefined, boxShadow: isDrag ? '0 10px 24px rgba(0,0,0,.22)' : undefined, borderRadius: isDrag ? 10 : undefined, ...(rowStyle ? rowStyle(item) : {}) } as any}>
+{renderRow(item, i)}
+</div>
+);
+})}
+</div>
+);
+}
+
+// 範本清單（開店／打烊各一份，排序模式互不干擾）：排序拖曳用共用 SortableList（整列可拖）。
+function TemplateList({ type, title, items, canEdit, reload, setMsg }: any) {
 const [newLabel, setNewLabel] = useState('');
-const [batchText, setBatchText] = useState('');
-const [batchBusy, setBatchBusy] = useState(false);
 const [sortMode, setSortMode] = useState(false);
 const [sortList, setSortList] = useState<TemplateItem[]>([]);
 const [sortBusy, setSortBusy] = useState(false);
 const [sortSaved, setSortSaved] = useState(false);
-const [dragId, setDragId] = useState<string | null>(null);
 const sortListRef = useRef<TemplateItem[]>([]);
-const dragRef = useRef<{ id: string } | null>(null);
-const listRef = useRef<HTMLDivElement | null>(null);
 const sorted = [...items].sort((a: TemplateItem, b: TemplateItem) => a.order - b.order);
 function applySortList(list: TemplateItem[]) { sortListRef.current = list; setSortList(list); }
 async function toggleSortMode() {
@@ -601,30 +678,6 @@ setSortMode(false); setSortSaved(true); await reload();
 } catch (e: any) { setMsg(e.message); }
 finally { setSortBusy(false); }
 }
-function onHandleDown(e: any, t: TemplateItem) {
-dragRef.current = { id: t.id }; setDragId(t.id);
-try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-}
-function onHandleMove(e: any) {
-const d = dragRef.current; const box = listRef.current;
-if (!d || !box) return;
-const list = sortListRef.current;
-const cur = list.findIndex((x) => x.id === d.id);
-if (cur < 0) return;
-// 以其他列的中點判斷插入位置，列高不一也準。
-const rows = Array.from(box.querySelectorAll('[data-tpl-row]')) as HTMLElement[];
-let insert = 0;
-rows.forEach((row) => {
-if (row.dataset.tplRow === d.id) return;
-const rect = row.getBoundingClientRect();
-if (e.clientY > rect.top + rect.height / 2) insert++;
-});
-if (insert !== cur) {
-const next = [...list]; const [moved] = next.splice(cur, 1); next.splice(insert, 0, moved);
-applySortList(next);
-}
-}
-function onHandleUp() { dragRef.current = null; setDragId(null); }
 async function saveLabel(tp: string, id: string, label: string): Promise<boolean> {
 try { await api('/api/templates', { type: tp, id, label }, 'PATCH'); await reload(); return true; }
 catch (e: any) { setMsg(e.message); return false; }
@@ -638,62 +691,99 @@ if (!newLabel.trim()) return;
 try { await api('/api/templates', { type, label: newLabel.trim() }); setNewLabel(''); await reload(); }
 catch (e: any) { setMsg(e.message); }
 }
-async function batchAdd() {
-const labels = batchText.split('\n').map((x) => x.trim()).filter(Boolean);
-if (!labels.length) return;
-setBatchBusy(true);
-try {
-for (const label of labels) { await api('/api/templates', { type, label }); }
-setBatchText(''); await reload();
-} catch (e: any) { setMsg(e.message); await reload(); }
-finally { setBatchBusy(false); }
-}
 return (
 <div className="card">
-<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-<h2 style={{ margin: 0 }}>{title}</h2>
-{isOwner && <button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>}
+<div className="card-head">
+<h2>{title}</h2>
+{canEdit && <button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>}
 </div>
-{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>拖曳右邊的三條橫線調整順序，排好按「完成」儲存。</p>}
+{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>按住整列（或右邊三條橫線）上下拖曳調整順序，排好按「完成」儲存。</p>}
 {sortSaved && !sortMode && <p style={{ color: '#16a34a', margin: '8px 0 0' }}>已儲存</p>}
 {sortMode
-? <div ref={listRef}>
-{sortList.map((t, i) => (
-<div key={t.id} data-tpl-row={t.id} style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '6px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 56, position: 'relative', background: '#fff', opacity: t.enabled ? 1 : 0.5, ...(dragId === t.id ? { zIndex: 5, boxShadow: '0 6px 16px rgba(0,0,0,.15)', borderRadius: 10 } : {}) }}>
+? <SortableList items={sortList} onReorder={applySortList} rowStyle={(t: TemplateItem) => ({ opacity: t.enabled ? 1 : 0.5 })} renderRow={(t: TemplateItem, i: number) => (<>
 <span className="muted" style={{ minWidth: 28, flexShrink: 0 }}>{i + 1}.</span>
 <span style={{ flex: 1, minWidth: 0 }}>{t.label}{!t.enabled && <span className="muted">（已停用）</span>}</span>
-<span aria-label="拖曳排序" onPointerDown={(e) => onHandleDown(e, t)} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, fontSize: 22, lineHeight: 1, color: '#999', cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>≡</span>
-</div>
-))}
-</div>
+<DragHandle />
+</>)} />
 : <div>
 {sorted.map((t, i) => (
-<TemplateRow key={t.id} t={t} type={type} isOwner={isOwner} index={i} onDelete={deleteItem} onSave={saveLabel} />
+<TemplateRow key={t.id} t={t} type={type} canEdit={canEdit} index={i} onDelete={deleteItem} onSave={saveLabel} />
 ))}
-{isOwner && <div style={{ display: 'flex', gap: 6, marginTop: 8 }}><input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="新增項目…" style={{ flex: 1, minWidth: 0 }} /><button className="ghost" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={addItem}>新增</button></div>}
-{isOwner && <div style={{ marginTop: 14, borderTop: '1px dashed #e5ddd0', paddingTop: 12 }}>
-<label>批次新增（一行一項）</label>
-<textarea value={batchText} onChange={(e) => setBatchText(e.target.value)} rows={4} placeholder={'例如：\n檢查冷藏溫度\n補齊外帶餐盒\n確認今日特餐'} style={{ margin: '6px 0 8px' }} />
-<button className="ghost" disabled={batchBusy || !batchText.trim()} onClick={batchAdd}>{batchBusy ? '新增中…' : '批次新增'}</button>
+{canEdit && <div style={{ display: 'flex', gap: 6, marginTop: 8 }}><input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="新增項目…" style={{ flex: 1, minWidth: 0 }} /><button className="ghost" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={addItem}>新增</button></div>}
+{!canEdit && <p className="muted" style={{ marginTop: 8 }}>範本僅供查看，編輯需要設定頁權限。</p>}
 </div>}
-{!isOwner && <p className="muted" style={{ marginTop: 8 }}>範本僅供查看，編輯請找老闆。</p>}
-</div>}
+</div>
+);
+}
+
+
+// 角色權限設定（僅老闆）：內建店長／員工可改名與調整權限；自訂角色可新增、改名、改權限、刪除。
+function PermissionChecks({ value, onChange }: { value: PageKey[]; onChange: (v: PageKey[]) => void }) {
+return (
+<div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', margin: '8px 0' }}>
+{PAGE_DEFS.map(([k, label]) => (
+<label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 15, minHeight: 36 }}>
+<input type="checkbox" checked={value.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} style={{ width: 20, height: 20 }} />
+{label}
+</label>
+))}
+</div>
+);
+}
+function RoleRow({ role, reload, setMsg }: any) {
+const [name, setName] = useState(role.name);
+const [perms, setPerms] = useState<PageKey[]>(role.permissions || []);
+const [busy, setBusy] = useState(false);
+const [saved, setSaved] = useState(false);
+useEffect(() => { setName(role.name); setPerms(role.permissions || []); }, [role.id, role.name, JSON.stringify(role.permissions)]);
+const dirty = name.trim() !== role.name || JSON.stringify([...perms].sort()) !== JSON.stringify([...(role.permissions || [])].sort());
+return (
+<div style={{ borderTop: '1px solid #eee', padding: '12px 0' }}>
+<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap' }}>
+<input value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} aria-label="角色名稱" style={{ flex: 1, minWidth: 0 }} />
+{role.builtin && <span className="badge" style={{ flexShrink: 0 }}>內建</span>}
+</div>
+<PermissionChecks value={perms} onChange={(v) => { setPerms(v); setSaved(false); }} />
+<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+<button className="ghost small" disabled={busy || !dirty} onClick={async () => { setBusy(true); try { await api('/api/roles', { id: role.id, name: name.trim(), permissions: perms }, 'PATCH'); setSaved(true); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>{busy ? '儲存中…' : '儲存'}</button>
+{!role.builtin && <button className="ghost small" disabled={busy} onClick={async () => { if (!window.confirm(`確定要刪除「${role.name}」角色嗎？`)) return; setBusy(true); try { await api('/api/roles', { id: role.id }, 'DELETE'); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>刪除角色</button>}
+{saved && !dirty && <span style={{ color: '#16a34a', fontWeight: 700 }}>已儲存</span>}
+</div>
+</div>
+);
+}
+function RolePermissionsCard({ roles, reload, setMsg }: any) {
+const [newName, setNewName] = useState('');
+const [newPerms, setNewPerms] = useState<PageKey[]>(['today', 'open', 'close', 'incident']);
+const [busy, setBusy] = useState(false);
+const [err, setErr] = useState('');
+return (
+<div className="card">
+<div className="card-head"><h2>角色權限設定</h2></div>
+<p className="muted" style={{ margin: '8px 0 0' }}>勾選每個角色開放的頁面；沒開放的頁面不會出現在該角色的導覽，後端也會擋資料。老闆權限固定，不在此設定。</p>
+{roles.map((r: RoleDef) => <RoleRow key={r.id} role={r} reload={reload} setMsg={setMsg} />)}
+<div style={{ borderTop: '1px dashed #e5ddd0', paddingTop: 14, marginTop: 4 }}>
+<h3 style={{ margin: '0 0 8px' }}>新增自訂角色</h3>
+<input value={newName} onChange={(e) => { setNewName(e.target.value); setErr(''); }} placeholder="角色名稱，例如：副店長、工讀生" />
+<PermissionChecks value={newPerms} onChange={setNewPerms} />
+<button className="primary" disabled={busy} onClick={async () => { if (!newName.trim()) { setErr('請填寫角色名稱'); return; } setBusy(true); setErr(''); try { await api('/api/roles', { name: newName.trim(), permissions: newPerms }); setNewName(''); await reload(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }}>{busy ? '新增中…' : '新增角色'}</button>
+{err && <p style={{ color: '#dc2626', marginTop: 8 }}>{err}</p>}
+</div>
 </div>
 );
 }
 
 function SettingsView({ me, data, reload, setMsg}: any) {
 const isOwner = me.role === 'owner';
+const canEditTemplates = isOwner || (me.permissions || []).includes('settings');
+const roles: RoleDef[] = data.roles || [];
 const [googleId, setGoogleId] = useState(data.settings.googleClientId || ''); const [lineId, setLineId] = useState(data.settings.lineChannelId || ''); const [saved, setSaved] = useState(false);
 const [memberSaved, setMemberSaved] = useState(false);
-// 成員排序模式：拖曳把手（≡）以 pointer events 實作，手機觸控可拖；按「完成」才存後端。
+// 成員排序模式：共用 SortableList 整列拖曳；按「完成」才存後端。
 const [sortMode, setSortMode] = useState(false);
 const [sortList, setSortList] = useState<Account[]>([]);
 const [sortBusy, setSortBusy] = useState(false);
-const [dragId, setDragId] = useState<string | null>(null);
-const [dragOffset, setDragOffset] = useState(0);
 const sortListRef = useRef<Account[]>([]);
-const dragRef = useRef<{ id: string; startY: number; startIndex: number; rowHeight: number } | null>(null);
 function applySortList(list: Account[]) { sortListRef.current = list; setSortList(list); }
 async function toggleSortMode() {
 if (!sortMode) { applySortList([...data.members]); setMemberSaved(false); setSortMode(true); return; }
@@ -704,45 +794,28 @@ setSortMode(false); setMemberSaved(true); await reload();
 } catch (e: any) { setMsg(e.message); }
 finally { setSortBusy(false); }
 }
-function onHandleDown(e: any, m: Account) {
-const row = (e.currentTarget as HTMLElement).closest('[data-member-row]') as HTMLElement | null;
-const list = sortListRef.current;
-dragRef.current = { id: m.id, startY: e.clientY, startIndex: list.findIndex((x) => x.id === m.id), rowHeight: row ? row.offsetHeight : 56 };
-setDragId(m.id); setDragOffset(0);
-try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
-}
-function onHandleMove(e: any) {
-const d = dragRef.current; if (!d) return;
-const list = sortListRef.current;
-const dy = e.clientY - d.startY;
-const cur = list.findIndex((x) => x.id === d.id);
-const target = Math.max(0, Math.min(list.length - 1, d.startIndex + Math.round(dy / d.rowHeight)));
-if (target !== cur) {
-const next = [...list]; const [moved] = next.splice(cur, 1); next.splice(target, 0, moved);
-applySortList(next);
-}
-setDragOffset(dy - (target - d.startIndex) * d.rowHeight);
-}
-function onHandleUp() { dragRef.current = null; setDragId(null); setDragOffset(0); }
-const [newPairRole, setNewPairRole] = useState<'manager' | 'staff'>('manager'); const [newPairName, setNewPairName] = useState(''); const [newPairing, setNewPairing] = useState<any>(null); const [pairErr, setPairErr] = useState('');
+const [newPairRole, setNewPairRole] = useState<string>('manager'); const [newPairName, setNewPairName] = useState(''); const [newPairing, setNewPairing] = useState<any>(null); const [pairErr, setPairErr] = useState('');
 const [lineOwnerId, setLineOwnerId] = useState(data.settings.lineOwnerUserId || '');
 const [lineSaved, setLineSaved] = useState(false);
 return (
 <div>
 {isOwner && <div className="card">
-<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-<h2 style={{ margin: 0 }}>成員管理</h2>
+<div className="card-head">
+<h2>成員管理</h2>
 <button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>
 </div>
-{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>拖曳右邊的三條橫線調整順序，排好按「完成」儲存。</p>}
-{(sortMode ? sortList : data.members).map((m: Account) => (
-<div key={m.id} data-member-row style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 56, position: 'relative', background: '#fff', ...(dragId === m.id ? { transform: `translateY(${dragOffset}px)`, zIndex: 5, boxShadow: '0 6px 16px rgba(0,0,0,.15)', borderRadius: 10 } : {}) }}>
-<span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name} · {ROLE_LABEL[m.role]} {!m.active? '· 已停用': ''}</span>
+{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>按住整列（或右邊三條橫線）上下拖曳調整順序，排好按「完成」儲存。</p>}
 {sortMode
-? <span aria-label="拖曳排序" onPointerDown={(e) => onHandleDown(e, m)} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, fontSize: 22, lineHeight: 1, color: '#999', cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>≡</span>
-: isOwner && m.id!== me.id && <>
+? <SortableList items={sortList} onReorder={applySortList} renderRow={(m: Account) => (<>
+<span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name} · {roleLabel(m.role, roles, m.roleName)} {!m.active ? '· 已停用' : ''}</span>
+<DragHandle />
+</>)} />
+: data.members.map((m: Account) => (
+<div key={m.id} data-member-row style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 56, position: 'relative', background: '#fff' }}>
+<span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name} · {roleLabel(m.role, roles, m.roleName)} {!m.active? '· 已停用': ''}</span>
+{isOwner && m.id!== me.id && <>
 <select value={m.role} onChange={async (e) => { setMemberSaved(false); try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 96, flexShrink: 0, padding: '8px 6px'}}>
-<option value="pending">等待指派權限</option><option value="staff">員工</option><option value="manager">店長</option><option value="owner">老闆</option>
+<option value="pending">等待指派權限</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="owner">老闆</option>
 </select>
 <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={async () => { if (!window.confirm(`確定要刪除 ${m.name} 嗎？刪除後該帳號將無法再登入。`)) return; setMemberSaved(false); try { await api('/api/members', { id: m.id }, 'DELETE'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>刪除</button>
 </>}
@@ -750,24 +823,25 @@ return (
 ))}
 {memberSaved && !sortMode && <p style={{ color: '#16a34a', marginTop: 8 }}>已儲存</p>}
 </div>}
+{isOwner && <RolePermissionsCard roles={roles} reload={reload} setMsg={setMsg} />}
 {isOwner && <div className="card"><h2>新增成員（配對碼）</h2>
 <p className="muted">產生一組 6 位數字配對碼，抄給對方；對方註冊登入後在等待畫面輸入配對碼，就自動取得你設定的角色。配對碼只能用一次。</p>
 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center'}}>
-<select value={newPairRole} onChange={(e) => setNewPairRole(e.target.value as 'manager' | 'staff')} style={{ width: 110}}><option value="manager">店長</option><option value="staff">員工</option></select>
+<select value={newPairRole} onChange={(e) => setNewPairRole(e.target.value)} style={{ width: 130}}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
 <input value={newPairName} onChange={(e) => { setNewPairName(e.target.value); setPairErr(''); }} placeholder="成員名稱" style={{ flex: 1, minWidth: 140 }} />
 <button className="primary" onClick={async () => { if (!newPairName.trim()) { setPairErr('請填寫成員名稱'); return; } setPairErr(''); try { const j = await api('/api/pairings', { role: newPairRole, name: newPairName.trim() }); setNewPairing(j.pairing); setNewPairName(''); await reload();} catch (e: any) { setMsg(e.message);}}}>新增配對碼</button>
 </div>
 {pairErr && <p style={{ color: '#dc2626', marginTop: 8 }}>{pairErr}</p>}
-{newPairing && <div style={{ marginTop: 12, padding: 12, border: '1px solid #16a34a', borderRadius: 8}}><p style={{ margin: 0 }}>配對碼（{ROLE_LABEL[newPairing.role as Role]}{newPairing.name? ` · ${newPairing.name}`: ''}）：</p><p style={{ fontSize: 32, letterSpacing: 8, margin: '4px 0', fontWeight: 700 }}>{newPairing.code}</p><p className="muted" style={{ margin: 0 }}>請把這組號碼告訴對方，只能用一次。</p></div>}
+{newPairing && <div style={{ marginTop: 12, padding: 12, border: '1px solid #16a34a', borderRadius: 8}}><p style={{ margin: 0 }}>配對碼（{roleLabel(newPairing.role, roles)}{newPairing.name? ` · ${newPairing.name}`: ''}）：</p><p style={{ fontSize: 32, letterSpacing: 8, margin: '4px 0', fontWeight: 700 }}>{newPairing.code}</p><p className="muted" style={{ margin: 0 }}>請把這組號碼告訴對方，只能用一次。</p></div>}
 <h3 style={{ marginTop: 16 }}>配對碼清單</h3>
 {(!data.pairings || data.pairings.length === 0) && <p className="muted">目前沒有配對碼。</p>}
 {[...(data.pairings || [])].reverse().map((p: Pairing) => {
 const usedBy = p.usedByAccountId? data.members.find((m: Account) => m.id === p.usedByAccountId): null;
-return <div key={p.code} style={{ borderTop: '1px solid #eee', padding: '8px 0', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}><span style={{ fontSize: 18, letterSpacing: 3, fontWeight: 700 }}>{p.code}</span><span>{ROLE_LABEL[p.role]}{p.name? ` · ${p.name}`: ''}</span><span className="muted">{p.createdAt}</span><span style={{ color: p.usedByAccountId? '#666': '#16a34a'}}>{p.usedByAccountId? `已使用${usedBy? `（${usedBy.name}）`: ''}`: '未使用'}</span></div>;
+return <div key={p.code} style={{ borderTop: '1px solid #eee', padding: '8px 0', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}><span style={{ fontSize: 18, letterSpacing: 3, fontWeight: 700 }}>{p.code}</span><span>{roleLabel(p.role, roles)}{p.name? ` · ${p.name}`: ''}</span><span className="muted">{p.createdAt}</span><span style={{ color: p.usedByAccountId? '#666': '#16a34a'}}>{p.usedByAccountId? `已使用${usedBy? `（${usedBy.name}）`: ''}`: '未使用'}</span></div>;
 })}
 </div>}
-<TemplateList type="open" title="開店檢查表範本" items={data.templates.open} isOwner={isOwner} reload={reload} setMsg={setMsg} />
-<TemplateList type="close" title="打烊檢查表範本" items={data.templates.close} isOwner={isOwner} reload={reload} setMsg={setMsg} />
+<TemplateList type="open" title="開店檢查表範本" items={data.templates.open} canEdit={canEditTemplates} reload={reload} setMsg={setMsg} />
+<TemplateList type="close" title="打烊檢查表範本" items={data.templates.close} canEdit={canEditTemplates} reload={reload} setMsg={setMsg} />
 {isOwner && <div className="card"><h2>LINE 通知老闆</h2>
 <p className="muted">開店／打烊檢查完成、以及高嚴重程度異狀回報時，會用 LINE 通知老闆。需另建 LINE Messaging API 頻道（與 LINE 登入頻道不同），並把該頻道的權杖設在 Vercel 環境變數，權杖不存放在網站裡。</p>
 <label>老闆 LINE 使用者 ID</label>

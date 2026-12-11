@@ -8,8 +8,8 @@ export async function POST(req: Request) {
   const { role, name } = await req.json().catch(() => ({}));
   const trimmedName = String(name || '').trim();
   if (!trimmedName) return Response.json({ error: '請填寫成員名稱' }, { status: 400 });
-  const pr: 'manager' | 'staff' = role === 'staff' ? 'staff' : 'manager';
   const data = await loadData();
+  const pr: string = data.roles.some((x) => x.id === role) ? role : 'manager';
   const usedCodes = new Set((data.pairings || []).map((p) => p.code));
   let code = '';
   for (let i = 0; i < 20 && !code; i++) {
