@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, useCallback, useRef } from 'react';
 
-type Role = string; // 'owner'／'pending'／角色定義 id（內建 manager、staff 或自訂）
+type Role = string; // 'owner'／'pending'／角色定義 id（預設 manager、staff 或自訂）
 type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'settings';
 interface RoleDef { id: string; name: string; permissions: PageKey[]; builtin?: boolean; }
 interface Account { id: string; email: string; name: string; role: Role; roleName?: string; permissions?: PageKey[]; active: boolean; provider?: string; sortOrder?: number | null;}
@@ -717,7 +717,7 @@ return (
 }
 
 
-// 角色權限設定（僅老闆）：內建店長／員工可改名與調整權限；自訂角色可新增、改名、改權限、刪除。
+// 角色權限設定（僅老闆）：所有角色都可改名、調整權限、刪除（使用中不可刪）；老闆權限固定不在此設定。
 function PermissionChecks({ value, onChange }: { value: PageKey[]; onChange: (v: PageKey[]) => void }) {
 return (
 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', margin: '8px 0' }}>
@@ -741,12 +741,11 @@ return (
 <div style={{ borderTop: '1px solid #eee', padding: '12px 0' }}>
 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap' }}>
 <input value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} aria-label="角色名稱" style={{ flex: 1, minWidth: 0 }} />
-{role.builtin && <span className="badge" style={{ flexShrink: 0 }}>內建</span>}
 </div>
 <PermissionChecks value={perms} onChange={(v) => { setPerms(v); setSaved(false); }} />
 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
 <button className="ghost small" disabled={busy || !dirty} onClick={async () => { setBusy(true); try { await api('/api/roles', { id: role.id, name: name.trim(), permissions: perms }, 'PATCH'); setSaved(true); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>{busy ? '儲存中…' : '儲存'}</button>
-{!role.builtin && <button className="ghost small" disabled={busy} onClick={async () => { if (!window.confirm(`確定要刪除「${role.name}」角色嗎？`)) return; setBusy(true); try { await api('/api/roles', { id: role.id }, 'DELETE'); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>刪除角色</button>}
+<button className="ghost small" disabled={busy} onClick={async () => { if (!window.confirm(`確定要刪除「${role.name}」角色嗎？`)) return; setBusy(true); try { await api('/api/roles', { id: role.id }, 'DELETE'); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>刪除角色</button>
 {saved && !dirty && <span style={{ color: '#16a34a', fontWeight: 700 }}>已儲存</span>}
 </div>
 </div>
@@ -761,6 +760,7 @@ return (
 <div className="card">
 <div className="card-head"><h2>角色權限設定</h2></div>
 <p className="muted" style={{ margin: '8px 0 0' }}>勾選每個角色開放的頁面；沒開放的頁面不會出現在該角色的導覽，後端也會擋資料。老闆權限固定，不在此設定。</p>
+{roles.length === 0 && <p className="muted" style={{ marginTop: 12 }}>目前沒有任何角色，請在下方新增角色後，再指派給成員。</p>}
 {roles.map((r: RoleDef) => <RoleRow key={r.id} role={r} reload={reload} setMsg={setMsg} />)}
 <div style={{ borderTop: '1px dashed #e5ddd0', paddingTop: 14, marginTop: 4 }}>
 <h3 style={{ margin: '0 0 8px' }}>新增自訂角色</h3>
@@ -794,7 +794,8 @@ setSortMode(false); setMemberSaved(true); await reload();
 } catch (e: any) { setMsg(e.message); }
 finally { setSortBusy(false); }
 }
-const [newPairRole, setNewPairRole] = useState<string>('manager'); const [newPairName, setNewPairName] = useState(''); const [newPairing, setNewPairing] = useState<any>(null); const [pairErr, setPairErr] = useState('');
+const [newPairRole, setNewPairRole] = useState<string>(roles[0]?.id || '');
+useEffect(() => { if (!roles.some((r) => r.id === newPairRole)) setNewPairRole(roles[0]?.id || ''); }, [roles.map((r) => r.id).join(',')]); const [newPairName, setNewPairName] = useState(''); const [newPairing, setNewPairing] = useState<any>(null); const [pairErr, setPairErr] = useState('');
 const [lineOwnerId, setLineOwnerId] = useState(data.settings.lineOwnerUserId || '');
 const [lineSaved, setLineSaved] = useState(false);
 return (
@@ -814,32 +815,34 @@ return (
 <div key={m.id} data-member-row style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 56, position: 'relative', background: '#fff' }}>
 <span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name} · {roleLabel(m.role, roles, m.roleName)} {!m.active? '· 已停用': ''}</span>
 {isOwner && m.id!== me.id && <>
-<select value={m.role} onChange={async (e) => { setMemberSaved(false); try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 96, flexShrink: 0, padding: '8px 6px'}}>
-<option value="pending">等待指派權限</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="owner">老闆</option>
+<select value={(m.role === 'owner' || roles.some((r) => r.id === m.role)) ? m.role : ''} onChange={async (e) => { if (!e.target.value) return; setMemberSaved(false); try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 96, flexShrink: 0, padding: '8px 6px'}}>
+<option value="" disabled>請選職位</option>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}<option value="owner">老闆</option>
 </select>
 <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={async () => { if (!window.confirm(`確定要刪除 ${m.name} 嗎？刪除後該帳號將無法再登入。`)) return; setMemberSaved(false); try { await api('/api/members', { id: m.id }, 'DELETE'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>刪除</button>
 </>}
 </div>
 ))}
 {memberSaved && !sortMode && <p style={{ color: '#16a34a', marginTop: 8 }}>已儲存</p>}
-</div>}
-{isOwner && <RolePermissionsCard roles={roles} reload={reload} setMsg={setMsg} />}
-{isOwner && <div className="card"><h2>新增成員（配對碼）</h2>
-<p className="muted">產生一組 6 位數字配對碼，抄給對方；對方註冊登入後在等待畫面輸入配對碼，就自動取得你設定的角色。配對碼只能用一次。</p>
+<div style={{ borderTop: '1px solid #eee', marginTop: 16, paddingTop: 16 }}>
+<h3 style={{ margin: '0 0 8px' }}>新增成員</h3>
+<p className="muted" style={{ marginTop: 0 }}>產生一組 6 位數字配對碼，抄給對方；對方註冊登入後在等待畫面輸入配對碼，就自動取得你設定的角色。配對碼只能用一次。</p>
 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center'}}>
-<select value={newPairRole} onChange={(e) => setNewPairRole(e.target.value)} style={{ width: 130}}>{roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+<select value={newPairRole} disabled={roles.length === 0} onChange={(e) => setNewPairRole(e.target.value)} style={{ width: 130}}>{roles.length === 0 ? <option value="">尚無角色</option> : roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
 <input value={newPairName} onChange={(e) => { setNewPairName(e.target.value); setPairErr(''); }} placeholder="成員名稱" style={{ flex: 1, minWidth: 140 }} />
-<button className="primary" onClick={async () => { if (!newPairName.trim()) { setPairErr('請填寫成員名稱'); return; } setPairErr(''); try { const j = await api('/api/pairings', { role: newPairRole, name: newPairName.trim() }); setNewPairing(j.pairing); setNewPairName(''); await reload();} catch (e: any) { setMsg(e.message);}}}>新增配對碼</button>
+<button className="primary" disabled={roles.length === 0} onClick={async () => { if (!newPairRole) { setPairErr('尚無角色，請先在角色權限設定新增角色'); return; } if (!newPairName.trim()) { setPairErr('請填寫成員名稱'); return; } setPairErr(''); try { const j = await api('/api/pairings', { role: newPairRole, name: newPairName.trim() }); setNewPairing(j.pairing); setNewPairName(''); await reload();} catch (e: any) { setMsg(e.message);}}}>新增配對碼</button>
 </div>
 {pairErr && <p style={{ color: '#dc2626', marginTop: 8 }}>{pairErr}</p>}
 {newPairing && <div style={{ marginTop: 12, padding: 12, border: '1px solid #16a34a', borderRadius: 8}}><p style={{ margin: 0 }}>配對碼（{roleLabel(newPairing.role, roles)}{newPairing.name? ` · ${newPairing.name}`: ''}）：</p><p style={{ fontSize: 32, letterSpacing: 8, margin: '4px 0', fontWeight: 700 }}>{newPairing.code}</p><p className="muted" style={{ margin: 0 }}>請把這組號碼告訴對方，只能用一次。</p></div>}
+{data.pairings && data.pairings.length > 0 && <>
 <h3 style={{ marginTop: 16 }}>配對碼清單</h3>
-{(!data.pairings || data.pairings.length === 0) && <p className="muted">目前沒有配對碼。</p>}
-{[...(data.pairings || [])].reverse().map((p: Pairing) => {
+{[...data.pairings].reverse().map((p: Pairing) => {
 const usedBy = p.usedByAccountId? data.members.find((m: Account) => m.id === p.usedByAccountId): null;
 return <div key={p.code} style={{ borderTop: '1px solid #eee', padding: '8px 0', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}><span style={{ fontSize: 18, letterSpacing: 3, fontWeight: 700 }}>{p.code}</span><span>{roleLabel(p.role, roles)}{p.name? ` · ${p.name}`: ''}</span><span className="muted">{p.createdAt}</span><span style={{ color: p.usedByAccountId? '#666': '#16a34a'}}>{p.usedByAccountId? `已使用${usedBy? `（${usedBy.name}）`: ''}`: '未使用'}</span></div>;
 })}
+</>}
+</div>
 </div>}
+{isOwner && <RolePermissionsCard roles={roles} reload={reload} setMsg={setMsg} />}
 <TemplateList type="open" title="開店檢查表範本" items={data.templates.open} canEdit={canEditTemplates} reload={reload} setMsg={setMsg} />
 <TemplateList type="close" title="打烊檢查表範本" items={data.templates.close} canEdit={canEditTemplates} reload={reload} setMsg={setMsg} />
 {isOwner && <div className="card"><h2>LINE 通知老闆</h2>

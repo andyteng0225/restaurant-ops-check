@@ -25,7 +25,8 @@ export async function PATCH(req: Request) {
     if (m.role === 'owner' && role !== 'owner' && data.accounts.filter((a) => a.role === 'owner').length <= 1) {
       return Response.json({ error: '不能變更唯一老闆的角色' }, { status: 400 });
     }
-    if (role === 'owner' || role === 'pending' || data.roles.some((x) => x.id === role)) m.role = role;
+    if (role === 'pending') return Response.json({ error: '不能把成員改回等待指派權限' }, { status: 400 });
+    if (role === 'owner' || data.roles.some((x) => x.id === role)) m.role = role;
     else return Response.json({ error: '角色不存在' }, { status: 400 });
   }
   if (active !== undefined) { if (m.id === r.id && active === false) return Response.json({ error: '不能停用自己' }, { status: 400 }); m.active = !!active; }

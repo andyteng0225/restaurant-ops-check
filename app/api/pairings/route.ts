@@ -9,7 +9,10 @@ export async function POST(req: Request) {
   const trimmedName = String(name || '').trim();
   if (!trimmedName) return Response.json({ error: '請填寫成員名稱' }, { status: 400 });
   const data = await loadData();
-  const pr: string = data.roles.some((x) => x.id === role) ? role : 'manager';
+  if (!data.roles.some((x) => x.id === role)) {
+    return Response.json({ error: data.roles.length === 0 ? '尚無角色，請先在角色權限設定新增角色' : '請選擇角色' }, { status: 400 });
+  }
+  const pr: string = role;
   const usedCodes = new Set((data.pairings || []).map((p) => p.code));
   let code = '';
   for (let i = 0; i < 20 && !code; i++) {

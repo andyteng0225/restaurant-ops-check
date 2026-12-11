@@ -1,7 +1,7 @@
 import { loadData, saveData, uid, sanitizePermissions } from '@/lib/store';
 import { getSessionAccount, requireOwner } from '@/lib/auth';
 
-// 角色權限設定：僅老闆。新增自訂角色／改名／改權限／刪除（內建不可刪、使用中不可刪）。
+// 角色權限設定：僅老闆。新增角色／改名／改權限／刪除（所有角色皆可刪，使用中不可刪；老闆角色固定不可刪改）。
 export async function POST(req: Request) {
   const acc = await getSessionAccount();
   const r = requireOwner(acc); if (r instanceof Response) return r;
@@ -21,6 +21,7 @@ export async function PATCH(req: Request) {
   const acc = await getSessionAccount();
   const r = requireOwner(acc); if (r instanceof Response) return r;
   const { id, name, permissions } = await req.json().catch(() => ({}));
+  if (id === 'owner' || id === 'pending') return Response.json({ error: '老闆角色不能修改' }, { status: 400 });
   const data = await loadData();
   const role = data.roles.find((x) => x.id === id);
   if (!role) return Response.json({ error: '找不到角色' }, { status: 404 });
@@ -40,10 +41,10 @@ export async function DELETE(req: Request) {
   const acc = await getSessionAccount();
   const r = requireOwner(acc); if (r instanceof Response) return r;
   const { id } = await req.json().catch(() => ({}));
+  if (id === 'owner' || id === 'pending') return Response.json({ error: '老闆角色不能刪除' }, { status: 400 });
   const data = await loadData();
   const role = data.roles.find((x) => x.id === id);
   if (!role) return Response.json({ error: '找不到角色' }, { status: 404 });
-  if (role.builtin) return Response.json({ error: '內建角色不能刪除，只能調整權限' }, { status: 400 });
   const inUse = data.accounts.filter((a) => a.role === id).length;
   if (inUse > 0) return Response.json({ error: `此角色有 ${inUse} 位成員使用中，請先改派其他角色再刪除` }, { status: 400 });
   const pairingInUse = (data.pairings || []).filter((p) => p.role === id && !p.usedByAccountId).length;

@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 // 資料結構：單一 JSON，保存 accounts / sessions / 範本 / 紀錄。
-// role：'owner'（老闆）／'pending'（等待指派）／角色定義 id（內建 'manager' 店長、'staff' 員工，或自訂角色 id）。
+// role：'owner'（老闆）／'pending'（等待指派）／角色定義 id（預設 'manager' 店長、'staff' 員工，或自訂角色 id；預設角色也可被老闆刪除）。
 export type Role = string;
 export type PageKey = 'today' | 'open' | 'close' | 'incident' | 'record' | 'analysis' | 'settings';
 export const PAGE_KEYS: PageKey[] = ['today', 'open', 'close', 'incident', 'record', 'analysis', 'settings'];
@@ -17,14 +17,12 @@ export function sanitizePermissions(v: unknown): PageKey[] {
   if (!Array.isArray(v)) return [];
   return PAGE_KEYS.filter((k) => v.includes(k));
 }
-// 帳號的開放頁面：老闆全部；pending 無；其餘依角色定義，定義遺失時退回內建預設（相容舊資料）。
+// 帳號的開放頁面：老闆全部；pending 無；其餘依角色定義，角色已被刪除（定義不存在）則無任何權限。
 export function permissionsFor(data: StoreData, acc: { role: string }): PageKey[] {
   if (acc.role === 'owner') return [...PAGE_KEYS];
   if (acc.role === 'pending') return [];
   const def = (data.roles || []).find((r) => r.id === acc.role);
-  if (def) return sanitizePermissions(def.permissions);
-  const fallback = defaultRoles().find((r) => r.id === acc.role);
-  return fallback ? [...fallback.permissions] : [];
+  return def ? sanitizePermissions(def.permissions) : [];
 }
 export function hasPermission(data: StoreData, acc: { role: string }, page: PageKey): boolean {
   return permissionsFor(data, acc).includes(page);
@@ -33,9 +31,7 @@ export function roleNameFor(data: StoreData, role: string): string {
   if (role === 'owner') return '老闆';
   if (role === 'pending') return '等待指派權限';
   const def = (data.roles || []).find((r) => r.id === role);
-  if (def) return def.name;
-  const fallback = defaultRoles().find((r) => r.id === role);
-  return fallback ? fallback.name : role;
+  return def ? def.name : role;
 }
 export interface Account { id: string; email: string; name: string; passwordHash: string; salt: string; role: Role; active: boolean; provider?: 'email' | 'google' | 'line'; lineUserId?: string; createdAt: string; sortOrder?: number; }
 // 配對碼：老闆新增成員時產生，6 位數字、一次使用；pending 帳號輸入後自動取得對應角色。
@@ -96,13 +92,11 @@ export function normalizeData(raw: any): StoreData {
   if (!Array.isArray(data.incidents)) data.incidents = [];
   if (!Array.isArray(data.dayRecords)) data.dayRecords = [];
   if (!data.templates || !Array.isArray(data.templates.open) || !Array.isArray(data.templates.close)) data.templates = base.templates;
-  // 舊資料沒有角色定義時補內建店長／員工；有定義但缺內建角色也補上（不覆蓋老闆已調整的權限）。
+  // 只有資料完全沒有角色定義（欄位不存在或型別錯誤）時才補預設店長／員工；
+  // 已有角色陣列（包含老闆把角色刪到剩空陣列）就照原樣保留，被刪的角色不會自己長回來。
   if (!Array.isArray(data.roles)) data.roles = defaultRoles();
-  for (const def of defaultRoles()) {
-    if (!data.roles.some((r: any) => r && r.id === def.id)) data.roles.push(def);
-  }
   data.roles = data.roles.filter((r: any) => r && typeof r.id === 'string' && typeof r.name === 'string')
-    .map((r: any) => ({ id: r.id, name: r.name, permissions: sanitizePermissions(r.permissions), builtin: !!r.builtin || r.id === 'manager' || r.id === 'staff' }));
+    .map((r: any) => ({ id: r.id, name: r.name, permissions: sanitizePermissions(r.permissions), builtin: !!r.builtin }));
   return data;
 }
 
