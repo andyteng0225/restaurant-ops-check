@@ -16,9 +16,22 @@ export async function PATCH(req: Request) {
   const acc = await getSessionAccount();
   const r = requireAssigned(acc); if (r instanceof Response) return r;
   if (r.role !== 'owner') return Response.json({ error: '僅老闆可編輯範本' }, { status: 403 });
-  const { type, id, label, enabled, order } = await req.json().catch(() => ({}));
+  const { type, id, label, enabled, order, orderIds } = await req.json().catch(() => ({}));
+  if (!['open', 'close'].includes(type)) return Response.json({ error: '資料不完整' }, { status: 400 });
   const data = await loadData();
   const list = data.templates[type as 'open' | 'close'];
+  // 整批排序：orderIds 為項目 id 陣列，依序寫入 order；未列入的排後面。
+  if (Array.isArray(orderIds)) {
+    const ids = orderIds.filter((x: any) => typeof x === 'string');
+    if (!ids.length || ids.some((x: string) => !list.some((t) => t.id === x))) {
+      return Response.json({ error: '排序資料不正確' }, { status: 400 });
+    }
+    ids.forEach((tid: string, i: number) => { const t = list.find((x) => x.id === tid); if (t) t.order = i + 1; });
+    let next = ids.length + 1;
+    for (const t of [...list].sort((a, b) => a.order - b.order)) if (!ids.includes(t.id)) t.order = next++;
+    list.sort((a, b) => a.order - b.order);
+    await saveData(data); return Response.json({ ok: true });
+  }
   const item = list.find((x) => x.id === id);
   if (!item) return Response.json({ error: '找不到項目' }, { status: 404 });
   if (label !== undefined) item.label = String(label);

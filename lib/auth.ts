@@ -40,5 +40,5 @@ export function sessionCookie(token: string) {
   return { name: 'session', value: token, httpOnly: true, path: '/', expires: d, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production' };
 }
 export function publicAccount(a: Account) {
-  return { id: a.id, email: a.email, name: a.name, role: a.role, active: a.active, provider: a.provider || 'email', createdAt: a.createdAt };
+  return { id: a.id, email: a.email, name: a.name, role: a.role, active: a.active, provider: a.provider || 'email', createdAt: a.createdAt, sortOrder: typeof a.sortOrder === 'number' ? a.sortOrder : null };
 }

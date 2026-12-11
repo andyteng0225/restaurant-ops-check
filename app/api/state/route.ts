@@ -11,11 +11,16 @@ export async function GET() {
   // 但只拿得到今日檢查紀錄，拼不出完整區間分析；老闆拿完整資料。
   const checkRuns = r.role === 'owner' ? data.checkRuns : data.checkRuns.filter((x) => x.date === today);
   const dayRecords = r.role === 'staff' ? [] : data.dayRecords;
+  // 成員依老闆排的順序（sortOrder）回傳；尚未排序的新帳號排最後、維持原相對順序。
+  const bySortOrder = (list: typeof data.accounts) => list
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => ((x.a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (y.a.sortOrder ?? Number.MAX_SAFE_INTEGER)) || (x.i - y.i))
+    .map((x) => x.a);
   return Response.json({
     account: publicAccount(r),
     templates: data.templates,
     checkRuns, incidents: data.incidents, dayRecords,
-    members: r.role === 'owner' ? data.accounts.map(publicAccount) : data.accounts.filter((a) => a.active && a.role !== 'pending').map(publicAccount),
+    members: r.role === 'owner' ? bySortOrder(data.accounts).map(publicAccount) : bySortOrder(data.accounts.filter((a) => a.active && a.role !== 'pending')).map(publicAccount),
     settings: r.role === 'owner'
       ? {
           googleClientId: cfg.googleClientId,

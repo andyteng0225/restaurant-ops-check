@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useState, useCallback} from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 
 type Role = 'owner' | 'manager' | 'staff' | 'pending';
-interface Account { id: string; email: string; name: string; role: Role; active: boolean; provider?: string;}
+interface Account { id: string; email: string; name: string; role: Role; active: boolean; provider?: string; sortOrder?: number | null;}
 interface TemplateItem { id: string; label: string; enabled: boolean; order: number;}
 interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' | 'na'; note: string; photoUrl?: string;}
 interface CheckRun { id: string; type: 'open' | 'close'; date: string; accountId: string; items: CheckItem[]; submittedAt: string;}
@@ -554,90 +554,201 @@ return (<g key={d}>
 );
 }
 
-// 範本單列：老闆可直接編輯文字，改了出現「儲存」，存好顯示綠色已儲存
-function TemplateRow({ t, type, isOwner, onAction, onSave }: any) {
+// 範本單列：老闆可直接編輯文字（textarea 自動高度、完整顯示不截斷），改了出現「儲存」，存好顯示綠色已儲存；只保留刪除。
+function TemplateRow({ t, type, isOwner, index, onDelete, onSave }: any) {
 const [draft, setDraft] = useState(t.label);
 const [saved, setSaved] = useState(false);
 const [saving, setSaving] = useState(false);
+const taRef = useRef<HTMLTextAreaElement | null>(null);
 useEffect(() => { setDraft(t.label); }, [t.label]);
+useEffect(() => { const el = taRef.current; if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; } }, [draft]);
 const dirty = draft.trim() !== '' && draft.trim() !== t.label;
 return (
-<div style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '6px 0', borderTop: '1px solid #eee', opacity: t.enabled ? 1 : 0.5, flexWrap: 'wrap' }}>
-<span className="muted" style={{ minWidth: 28 }}>{t.order}.</span>
+<div style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '6px 0', borderTop: '1px solid #eee', opacity: t.enabled ? 1 : 0.5, flexWrap: 'nowrap' }}>
+<span className="muted" style={{ minWidth: 28, flexShrink: 0 }}>{index + 1}.</span>
 {isOwner
-? <input value={draft} onChange={(e) => { setDraft(e.target.value); setSaved(false); }} style={{ flex: 1, minWidth: 160 }} aria-label="範本項目文字" />
-: <span style={{ flex: 1 }}>{t.label}</span>}
-{!t.enabled && <span className="muted">（已停用）</span>}
-{isOwner && dirty && <button className="ghost small" disabled={saving} onClick={async () => { setSaving(true); const ok = await onSave(type, t.id, draft.trim()); setSaving(false); if (ok) setSaved(true); }}>{saving ? '儲存中…' : '儲存'}</button>}
-{saved && !dirty && <span style={{ color: '#16a34a', fontWeight: 700 }}>已儲存</span>}
-{isOwner && <><button className="ghost small" onClick={() => onAction(type, 'up', t)}>↑</button><button className="ghost small" onClick={() => onAction(type, 'down', t)}>↓</button><button className="ghost small" onClick={() => onAction(type, 'toggle', t)}>{t.enabled ? '停用' : '啟用'}</button><button className="ghost small" onClick={() => onAction(type, 'del', t)}>刪除</button></>}
+? <textarea ref={taRef} value={draft} rows={1} onChange={(e) => { setDraft(e.target.value); setSaved(false); }} style={{ flex: 1, minWidth: 0, resize: 'none', overflow: 'hidden', lineHeight: 1.4 }} aria-label="範本項目文字" />
+: <span style={{ flex: 1, minWidth: 0 }}>{t.label}</span>}
+{!t.enabled && <span className="muted" style={{ flexShrink: 0 }}>（已停用）</span>}
+{isOwner && dirty && <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} disabled={saving} onClick={async () => { setSaving(true); const ok = await onSave(type, t.id, draft.trim()); setSaving(false); if (ok) setSaved(true); }}>{saving ? '儲存中…' : '儲存'}</button>}
+{saved && !dirty && <span style={{ color: '#16a34a', fontWeight: 700, flexShrink: 0 }}>已儲存</span>}
+{isOwner && <button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => onDelete(type, t)}>刪除</button>}
+</div>
+);
+}
+
+// 範本清單（開店／打烊各一份，排序模式互不干擾）：排序拖曳把手 ≡ 以 pointer events 實作，手機觸控可拖。
+function TemplateList({ type, title, items, isOwner, reload, setMsg }: any) {
+const [newLabel, setNewLabel] = useState('');
+const [batchText, setBatchText] = useState('');
+const [batchBusy, setBatchBusy] = useState(false);
+const [sortMode, setSortMode] = useState(false);
+const [sortList, setSortList] = useState<TemplateItem[]>([]);
+const [sortBusy, setSortBusy] = useState(false);
+const [sortSaved, setSortSaved] = useState(false);
+const [dragId, setDragId] = useState<string | null>(null);
+const sortListRef = useRef<TemplateItem[]>([]);
+const dragRef = useRef<{ id: string } | null>(null);
+const listRef = useRef<HTMLDivElement | null>(null);
+const sorted = [...items].sort((a: TemplateItem, b: TemplateItem) => a.order - b.order);
+function applySortList(list: TemplateItem[]) { sortListRef.current = list; setSortList(list); }
+async function toggleSortMode() {
+if (!sortMode) { applySortList(sorted); setSortSaved(false); setSortMode(true); return; }
+setSortBusy(true);
+try {
+await api('/api/templates', { type, orderIds: sortListRef.current.map((t) => t.id) }, 'PATCH');
+setSortMode(false); setSortSaved(true); await reload();
+} catch (e: any) { setMsg(e.message); }
+finally { setSortBusy(false); }
+}
+function onHandleDown(e: any, t: TemplateItem) {
+dragRef.current = { id: t.id }; setDragId(t.id);
+try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+}
+function onHandleMove(e: any) {
+const d = dragRef.current; const box = listRef.current;
+if (!d || !box) return;
+const list = sortListRef.current;
+const cur = list.findIndex((x) => x.id === d.id);
+if (cur < 0) return;
+// 以其他列的中點判斷插入位置，列高不一也準。
+const rows = Array.from(box.querySelectorAll('[data-tpl-row]')) as HTMLElement[];
+let insert = 0;
+rows.forEach((row) => {
+if (row.dataset.tplRow === d.id) return;
+const rect = row.getBoundingClientRect();
+if (e.clientY > rect.top + rect.height / 2) insert++;
+});
+if (insert !== cur) {
+const next = [...list]; const [moved] = next.splice(cur, 1); next.splice(insert, 0, moved);
+applySortList(next);
+}
+}
+function onHandleUp() { dragRef.current = null; setDragId(null); }
+async function saveLabel(tp: string, id: string, label: string): Promise<boolean> {
+try { await api('/api/templates', { type: tp, id, label }, 'PATCH'); await reload(); return true; }
+catch (e: any) { setMsg(e.message); return false; }
+}
+async function deleteItem(tp: string, item: TemplateItem) {
+try { await api('/api/templates', { type: tp, id: item.id }, 'DELETE'); await reload(); }
+catch (e: any) { setMsg(e.message); }
+}
+async function addItem() {
+if (!newLabel.trim()) return;
+try { await api('/api/templates', { type, label: newLabel.trim() }); setNewLabel(''); await reload(); }
+catch (e: any) { setMsg(e.message); }
+}
+async function batchAdd() {
+const labels = batchText.split('\n').map((x) => x.trim()).filter(Boolean);
+if (!labels.length) return;
+setBatchBusy(true);
+try {
+for (const label of labels) { await api('/api/templates', { type, label }); }
+setBatchText(''); await reload();
+} catch (e: any) { setMsg(e.message); await reload(); }
+finally { setBatchBusy(false); }
+}
+return (
+<div className="card">
+<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+<h2 style={{ margin: 0 }}>{title}</h2>
+{isOwner && <button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>}
+</div>
+{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>拖曳右邊的三條橫線調整順序，排好按「完成」儲存。</p>}
+{sortSaved && !sortMode && <p style={{ color: '#16a34a', margin: '8px 0 0' }}>已儲存</p>}
+{sortMode
+? <div ref={listRef}>
+{sortList.map((t, i) => (
+<div key={t.id} data-tpl-row={t.id} style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '6px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 56, position: 'relative', background: '#fff', opacity: t.enabled ? 1 : 0.5, ...(dragId === t.id ? { zIndex: 5, boxShadow: '0 6px 16px rgba(0,0,0,.15)', borderRadius: 10 } : {}) }}>
+<span className="muted" style={{ minWidth: 28, flexShrink: 0 }}>{i + 1}.</span>
+<span style={{ flex: 1, minWidth: 0 }}>{t.label}{!t.enabled && <span className="muted">（已停用）</span>}</span>
+<span aria-label="拖曳排序" onPointerDown={(e) => onHandleDown(e, t)} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, fontSize: 22, lineHeight: 1, color: '#999', cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>≡</span>
+</div>
+))}
+</div>
+: <div>
+{sorted.map((t, i) => (
+<TemplateRow key={t.id} t={t} type={type} isOwner={isOwner} index={i} onDelete={deleteItem} onSave={saveLabel} />
+))}
+{isOwner && <div style={{ display: 'flex', gap: 6, marginTop: 8 }}><input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="新增項目…" style={{ flex: 1, minWidth: 0 }} /><button className="ghost" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={addItem}>新增</button></div>}
+{isOwner && <div style={{ marginTop: 14, borderTop: '1px dashed #e5ddd0', paddingTop: 12 }}>
+<label>批次新增（一行一項）</label>
+<textarea value={batchText} onChange={(e) => setBatchText(e.target.value)} rows={4} placeholder={'例如：\n檢查冷藏溫度\n補齊外帶餐盒\n確認今日特餐'} style={{ margin: '6px 0 8px' }} />
+<button className="ghost" disabled={batchBusy || !batchText.trim()} onClick={batchAdd}>{batchBusy ? '新增中…' : '批次新增'}</button>
+</div>}
+{!isOwner && <p className="muted" style={{ marginTop: 8 }}>範本僅供查看，編輯請找老闆。</p>}
+</div>}
 </div>
 );
 }
 
 function SettingsView({ me, data, reload, setMsg}: any) {
 const isOwner = me.role === 'owner';
-const [newOpen, setNewOpen] = useState(''); const [newClose, setNewClose] = useState('');
 const [googleId, setGoogleId] = useState(data.settings.googleClientId || ''); const [lineId, setLineId] = useState(data.settings.lineChannelId || ''); const [saved, setSaved] = useState(false);
 const [memberSaved, setMemberSaved] = useState(false);
+// 成員排序模式：拖曳把手（≡）以 pointer events 實作，手機觸控可拖；按「完成」才存後端。
+const [sortMode, setSortMode] = useState(false);
+const [sortList, setSortList] = useState<Account[]>([]);
+const [sortBusy, setSortBusy] = useState(false);
+const [dragId, setDragId] = useState<string | null>(null);
+const [dragOffset, setDragOffset] = useState(0);
+const sortListRef = useRef<Account[]>([]);
+const dragRef = useRef<{ id: string; startY: number; startIndex: number; rowHeight: number } | null>(null);
+function applySortList(list: Account[]) { sortListRef.current = list; setSortList(list); }
+async function toggleSortMode() {
+if (!sortMode) { applySortList([...data.members]); setMemberSaved(false); setSortMode(true); return; }
+setSortBusy(true);
+try {
+await api('/api/members', { order: sortListRef.current.map((m) => m.id) }, 'PATCH');
+setSortMode(false); setMemberSaved(true); await reload();
+} catch (e: any) { setMsg(e.message); }
+finally { setSortBusy(false); }
+}
+function onHandleDown(e: any, m: Account) {
+const row = (e.currentTarget as HTMLElement).closest('[data-member-row]') as HTMLElement | null;
+const list = sortListRef.current;
+dragRef.current = { id: m.id, startY: e.clientY, startIndex: list.findIndex((x) => x.id === m.id), rowHeight: row ? row.offsetHeight : 56 };
+setDragId(m.id); setDragOffset(0);
+try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch {}
+}
+function onHandleMove(e: any) {
+const d = dragRef.current; if (!d) return;
+const list = sortListRef.current;
+const dy = e.clientY - d.startY;
+const cur = list.findIndex((x) => x.id === d.id);
+const target = Math.max(0, Math.min(list.length - 1, d.startIndex + Math.round(dy / d.rowHeight)));
+if (target !== cur) {
+const next = [...list]; const [moved] = next.splice(cur, 1); next.splice(target, 0, moved);
+applySortList(next);
+}
+setDragOffset(dy - (target - d.startIndex) * d.rowHeight);
+}
+function onHandleUp() { dragRef.current = null; setDragId(null); setDragOffset(0); }
 const [newPairRole, setNewPairRole] = useState<'manager' | 'staff'>('manager'); const [newPairName, setNewPairName] = useState(''); const [newPairing, setNewPairing] = useState<any>(null); const [pairErr, setPairErr] = useState('');
-const [batchOpen, setBatchOpen] = useState(''); const [batchClose, setBatchClose] = useState('');
-const [batchBusy, setBatchBusy] = useState('');
 const [lineOwnerId, setLineOwnerId] = useState(data.settings.lineOwnerUserId || '');
 const [lineSaved, setLineSaved] = useState(false);
-async function saveTemplateLabel(type: string, id: string, label: string): Promise<boolean> {
-try { await api('/api/templates', { type, id, label }, 'PATCH'); await reload(); return true; }
-catch (e: any) { setMsg(e.message); return false; }
-}
-async function batchAdd(type: string, text: string, clear: () => void) {
-const labels = text.split('\n').map((x) => x.trim()).filter(Boolean);
-if (!labels.length) return;
-setBatchBusy(type);
-try {
-for (const label of labels) { await api('/api/templates', { type, label }); }
-clear(); await reload();
-} catch (e: any) { setMsg(e.message); await reload(); }
-finally { setBatchBusy(''); }
-}
-async function tplAction(type: string, action: string, item?: any, label?: string) {
-try {
-if (action === 'add') await api('/api/templates', { type, label});
-else if (action === 'del') await api('/api/templates', { type, id: item.id}, 'DELETE');
-else if (action === 'toggle') await api('/api/templates', { type, id: item.id, enabled:!item.enabled}, 'PATCH');
-else if (action === 'up' || action === 'down') { const list = [...data.templates[type]].sort((a: any, b: any) => a.order - b.order); const idx = list.findIndex((x: any) => x.id === item.id); const swap = action === 'up'? idx - 1: idx + 1; if (swap < 0 || swap >= list.length) return; await api('/api/templates', { type, id: item.id, order: list[swap].order}, 'PATCH'); await api('/api/templates', { type, id: list[swap].id, order: item.order}, 'PATCH');}
-await reload();
-} catch (e: any) { setMsg(e.message);}
-}
-function tplList(type: string, newLabel: string, setNewLabel: any, batchText: string, setBatchText: any) {
-return (<div>
-{[...data.templates[type]].sort((a: any, b: any) => a.order - b.order).map((t: TemplateItem) => (
-<TemplateRow key={t.id} t={t} type={type} isOwner={isOwner} onAction={tplAction} onSave={saveTemplateLabel} />
-))}
-{isOwner && <div style={{ display: 'flex', gap: 6, marginTop: 8}}><input value={newLabel} onChange={(e) => setNewLabel(e.target.value)} placeholder="新增項目…" /><button className="ghost" onClick={() => { if (newLabel.trim()) { tplAction(type, 'add', undefined, newLabel.trim()); setNewLabel('');}}}>新增</button></div>}
-{isOwner && <div style={{ marginTop: 14, borderTop: '1px dashed #e5ddd0', paddingTop: 12 }}>
-<label>批次新增（一行一項）</label>
-<textarea value={batchText} onChange={(e) => setBatchText(e.target.value)} rows={4} placeholder={'例如：\n檢查冷藏溫度\n補齊外帶餐盒\n確認今日特餐'} style={{ margin: '6px 0 8px' }} />
-<button className="ghost" disabled={batchBusy === type || !batchText.trim()} onClick={() => batchAdd(type, batchText, () => setBatchText(''))}>{batchBusy === type ? '新增中…' : '批次新增'}</button>
-</div>}
-{!isOwner && <p className="muted" style={{ marginTop: 8 }}>範本僅供查看，編輯請找老闆。</p>}
-</div>);
-}
 return (
 <div>
-{isOwner && <div className="card"><h2>成員管理</h2>
-{data.members.map((m: Account) => (
-<div key={m.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'wrap'}}>
-<span style={{ flex: 1}}>{m.name} · {ROLE_LABEL[m.role]} {!m.active? '· 已停用': ''}</span>
-{isOwner && m.id!== me.id && <>
-<select value={m.role} onChange={async (e) => { setMemberSaved(false); try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 140}}>
+{isOwner && <div className="card">
+<div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+<h2 style={{ margin: 0 }}>成員管理</h2>
+<button className="ghost small" disabled={sortBusy} onClick={toggleSortMode} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{sortBusy ? '儲存中…' : sortMode ? '完成' : '排序'}</button>
+</div>
+{sortMode && <p className="muted" style={{ margin: '8px 0 0' }}>拖曳右邊的三條橫線調整順序，排好按「完成」儲存。</p>}
+{(sortMode ? sortList : data.members).map((m: Account) => (
+<div key={m.id} data-member-row style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'nowrap', minHeight: 56, position: 'relative', background: '#fff', ...(dragId === m.id ? { transform: `translateY(${dragOffset}px)`, zIndex: 5, boxShadow: '0 6px 16px rgba(0,0,0,.15)', borderRadius: 10 } : {}) }}>
+<span style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.name} · {ROLE_LABEL[m.role]} {!m.active? '· 已停用': ''}</span>
+{sortMode
+? <span aria-label="拖曳排序" onPointerDown={(e) => onHandleDown(e, m)} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp} style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, fontSize: 22, lineHeight: 1, color: '#999', cursor: 'grab', touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}>≡</span>
+: isOwner && m.id!== me.id && <>
+<select value={m.role} onChange={async (e) => { setMemberSaved(false); try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 96, flexShrink: 0, padding: '8px 6px'}}>
 <option value="pending">等待指派權限</option><option value="staff">員工</option><option value="manager">店長</option><option value="owner">老闆</option>
 </select>
-<button className="ghost small" onClick={async () => { setMemberSaved(false); try { await api('/api/members', { id: m.id, active:!m.active}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>{m.active? '停用': '啟用'}</button>
-<button className="ghost small" onClick={async () => { if (!window.confirm(`確定要刪除 ${m.name} 嗎？刪除後該帳號將無法再登入。`)) return; setMemberSaved(false); try { await api('/api/members', { id: m.id }, 'DELETE'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>刪除</button>
+<button className="ghost small" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={async () => { if (!window.confirm(`確定要刪除 ${m.name} 嗎？刪除後該帳號將無法再登入。`)) return; setMemberSaved(false); try { await api('/api/members', { id: m.id }, 'DELETE'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>刪除</button>
 </>}
 </div>
 ))}
-{memberSaved && <p style={{ color: '#16a34a', marginTop: 8 }}>已儲存</p>}
+{memberSaved && !sortMode && <p style={{ color: '#16a34a', marginTop: 8 }}>已儲存</p>}
 </div>}
 {isOwner && <div className="card"><h2>新增成員（配對碼）</h2>
 <p className="muted">產生一組 6 位數字配對碼，抄給對方；對方註冊登入後在等待畫面輸入配對碼，就自動取得你設定的角色。配對碼只能用一次。</p>
@@ -655,8 +766,8 @@ const usedBy = p.usedByAccountId? data.members.find((m: Account) => m.id === p.u
 return <div key={p.code} style={{ borderTop: '1px solid #eee', padding: '8px 0', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}><span style={{ fontSize: 18, letterSpacing: 3, fontWeight: 700 }}>{p.code}</span><span>{ROLE_LABEL[p.role]}{p.name? ` · ${p.name}`: ''}</span><span className="muted">{p.createdAt}</span><span style={{ color: p.usedByAccountId? '#666': '#16a34a'}}>{p.usedByAccountId? `已使用${usedBy? `（${usedBy.name}）`: ''}`: '未使用'}</span></div>;
 })}
 </div>}
-<div className="card"><h2>開店檢查表範本</h2>{tplList('open', newOpen, setNewOpen, batchOpen, setBatchOpen)}</div>
-<div className="card"><h2>打烊檢查表範本</h2>{tplList('close', newClose, setNewClose, batchClose, setBatchClose)}</div>
+<TemplateList type="open" title="開店檢查表範本" items={data.templates.open} isOwner={isOwner} reload={reload} setMsg={setMsg} />
+<TemplateList type="close" title="打烊檢查表範本" items={data.templates.close} isOwner={isOwner} reload={reload} setMsg={setMsg} />
 {isOwner && <div className="card"><h2>LINE 通知老闆</h2>
 <p className="muted">開店／打烊檢查完成、以及高嚴重程度異狀回報時，會用 LINE 通知老闆。需另建 LINE Messaging API 頻道（與 LINE 登入頻道不同），並把該頻道的權杖設在 Vercel 環境變數，權杖不存放在網站裡。</p>
 <label>老闆 LINE 使用者 ID</label>

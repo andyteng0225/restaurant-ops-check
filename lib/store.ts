@@ -3,7 +3,7 @@ import path from 'path';
 
 // 資料結構：單一 JSON，保存 accounts / sessions / 範本 / 紀錄。
 export type Role = 'owner' | 'manager' | 'staff' | 'pending';
-export interface Account { id: string; email: string; name: string; passwordHash: string; salt: string; role: Role; active: boolean; provider?: 'email' | 'google' | 'line'; lineUserId?: string; createdAt: string; }
+export interface Account { id: string; email: string; name: string; passwordHash: string; salt: string; role: Role; active: boolean; provider?: 'email' | 'google' | 'line'; lineUserId?: string; createdAt: string; sortOrder?: number; }
 // 配對碼：老闆新增成員時產生，6 位數字、一次使用；pending 帳號輸入後自動取得對應角色。
 export interface Pairing { code: string; role: 'manager' | 'staff'; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null; }
 export interface Session { token: string; accountId: string; expiresAt: string; }

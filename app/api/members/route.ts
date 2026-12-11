@@ -1,11 +1,23 @@
 import { loadData, saveData } from '@/lib/store';
 import { getSessionAccount, requireOwner } from '@/lib/auth';
-// 僅老闆：指派角色 / 停用帳號
+// 僅老闆：指派角色 / 停用帳號 / 儲存成員排序（order 為成員 id 陣列，依序寫入 sortOrder）
 export async function PATCH(req: Request) {
   const acc = await getSessionAccount();
   const r = requireOwner(acc); if (r instanceof Response) return r;
-  const { id, role, active } = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => ({}));
+  const { id, role, active, order } = body;
   const data = await loadData();
+  if (Array.isArray(order)) {
+    const ids = order.filter((x: any) => typeof x === 'string');
+    if (!ids.length || ids.some((x: string) => !data.accounts.some((a) => a.id === x))) {
+      return Response.json({ error: '排序資料不正確' }, { status: 400 });
+    }
+    ids.forEach((mid: string, i: number) => { const a = data.accounts.find((x) => x.id === mid); if (a) a.sortOrder = i + 1; });
+    // 未列入排序的帳號排在後面，維持原相對順序。
+    let next = ids.length + 1;
+    for (const a of data.accounts) if (!ids.includes(a.id)) a.sortOrder = next++;
+    await saveData(data); return Response.json({ ok: true });
+  }
   const m = data.accounts.find((a) => a.id === id);
   if (!m) return Response.json({ error: '找不到成員' }, { status: 404 });
   if (m.id === r.id && role && role !== 'owner') return Response.json({ error: '不能變更自己的老闆身分' }, { status: 400 });
