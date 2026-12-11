@@ -138,6 +138,20 @@ return (
 );
 }
 
+function NavIcon({ k }: { k: string }) {
+const p = { fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+const paths: Record<string, any> = {
+today: <><rect x="3" y="4" width="18" height="18" rx="3" /><path d="M16 2v4M8 2v4M3 10h18" /></>,
+open: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
+close: <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z" />,
+incident: <><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></>,
+record: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></>,
+analysis: <><path d="M6 20v-6M12 20V8M18 20V4" /><path d="M3 20h18" /></>,
+settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z" /></>,
+};
+return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }} {...p}>{paths[k]}</svg>;
+}
+
 function MainView({ me, data, tab, setTab, msg, setMsg, reload, setMe}: any) {
 const today = todayLocal();
 const todayRecord = data?.dayRecords.find((r: DayRecord) => r.date === today);
@@ -146,35 +160,44 @@ const closeRun = data?.checkRuns.find((r: CheckRun) => r.type === 'close' && r.d
 const openIncidents = data?.incidents.filter((i: Incident) => i.status === 'open') || [];
 function rate(run?: CheckRun) { if (!run ||!run.items.length) return null; const done = run.items.filter((i) => i.status!== 'na').length; const ok = run.items.filter((i) => i.status === 'ok').length; return { done, total: run.items.length, pct: Math.round((ok / Math.max(1, run.items.filter((i) => i.status!== 'na').length)) * 100)};}
 const or = rate(openRun), cr = rate(closeRun);
-const tabs: [string, string][] = [['today', '今日總覽'], ['open', '開店檢查'], ['close', '打烊檢查'], ['incident', '異狀回報'], ['record', '營運紀錄'], ['analysis', '區間分析'], ['settings', '設定']];
+const isOwner = me.role === 'owner';
+// 依角色顯示分頁：[key, 桌機標籤, 手機短標籤]
+const ROLE_TABS: Record<string, [string, string, string][]> = {
+staff: [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀']],
+manager: [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀'], ['record', '營運紀錄', '紀錄'], ['settings', '設定', '設定']],
+owner: [['today', '今日總覽', '總覽'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']],
+};
+const tabs = ROLE_TABS[me.role as string] || ROLE_TABS.staff;
+const activeTab = tabs.some(([k]) => k === tab) ? tab : 'today';
 return (
-<main style={{ maxWidth: 820, margin: '0 auto', padding: 16}}>
-<header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
-<h1 style={{ fontSize: 22, margin: '8px 0'}}>開店通 OpenCheck</h1>
-<div style={{ display: 'flex', gap: 8, alignItems: 'center'}}>
-<span>{me.name} · {ROLE_LABEL[me.role as Role]}</span>
+<main className="app-main">
+<header className="app-header">
+<div className="brand"><span className="brand-mark"><svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#b45309" /><path d="M9 16.5 13.5 21 23 11" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg></span><span><span className="brand-name">開店通 OpenCheck</span><span className="brand-sub">餐廳每日營運查核</span></span></div>
+<div className="user-area">
+<span className="user-chip"><span className="user-name">{me.name}</span><span className="role-badge">{ROLE_LABEL[me.role as Role]}</span></span>
 <button className="ghost small" onClick={async () => { await api('/api/auth/logout', {}); setMe(null);}}>登出</button>
 </div>
 </header>
-<div className="tabbar">{tabs.map(([k, label]) => <button key={k} className={tab === k? 'active': ''} onClick={() => { setTab(k); setMsg('');}}>{label}</button>)}</div>
+<nav className="top-nav">{tabs.map(([k, label]) => <button key={k} className={activeTab === k? 'active': ''} onClick={() => { setTab(k); setMsg('');}}><NavIcon k={k} />{label}</button>)}</nav>
 {msg && <p style={{ color: '#dc2626'}}>{msg}</p>}
-{tab === 'today' && (
+{activeTab === 'today' && (
 <div>
-<div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12}}>
+<div className={`stat-grid ${isOwner ? '' : 'cols-3'}`}>
 <div className="card"><div className="muted">開店完成率</div><div className="stat">{or? `${or.pct}%`: '未提交'}</div><div className="muted">{or? `${or.done}/${or.total} 項已檢查`: '今日尚未提交開店檢查表'}</div></div>
 <div className="card"><div className="muted">打烊完成率</div><div className="stat">{cr? `${cr.pct}%`: '未提交'}</div><div className="muted">{cr? `${cr.done}/${cr.total} 項已檢查`: '今日尚未提交打烊檢查表'}</div></div>
-<div className="card"><div className="muted">今日營業額</div><div className="stat">NT$ {(todayRecord?.revenue || 0).toLocaleString()}</div><div className="muted">來客 {todayRecord?.guests || 0} 人 · 訂單 {todayRecord?.orders || 0} 筆</div></div>
+{isOwner && <div className="card"><div className="muted">今日營業額</div><div className="stat">NT$ {(todayRecord?.revenue || 0).toLocaleString()}</div><div className="muted">來客 {todayRecord?.guests || 0} 人 · 訂單 {todayRecord?.orders || 0} 筆</div></div>}
 <div className="card"><div className="muted">未處理異狀</div><div className="stat">{openIncidents.length} 件</div><div className="muted">{openIncidents.filter((i: Incident) => i.severity === 'high').length} 件高嚴重程度</div></div>
 </div>
-{openIncidents.length > 0 && <div className="card"><h3>未處理異狀提醒</h3>{openIncidents.slice(0, 5).map((i: Incident) => <p key={i.id}>{i.area} — {i.description}（{i.date}）</p>)}</div>}
+{isOwner && openIncidents.length > 0 && <div className="card"><h3>未處理異狀提醒</h3>{openIncidents.slice(0, 5).map((i: Incident) => <p key={i.id}>{i.area} — {i.description}（{i.date}）</p>)}</div>}
 {(!openRun ||!closeRun) && <div className="card"><p className="muted">今日尚有檢查表未提交：{!openRun? '開店 ': ''}{!closeRun? '打烊': ''}</p></div>}
 </div>
 )}
-{(tab === 'open' || tab === 'close') && data && <ChecklistView type={tab} data={data} reload={reload} setMsg={setMsg} />}
-{tab === 'incident' && data && <IncidentView data={data} reload={reload} setMsg={setMsg} />}
-{tab === 'record' && data && <RecordView data={data} reload={reload} setMsg={setMsg} />}
-{tab === 'analysis' && data && <AnalysisView data={data} />}
-{tab === 'settings' && data && <SettingsView me={me} data={data} reload={reload} setMsg={setMsg} />}
+{(activeTab === 'open' || activeTab === 'close') && data && <ChecklistView type={activeTab} data={data} reload={reload} setMsg={setMsg} />}
+{activeTab === 'incident' && data && <IncidentView data={data} reload={reload} setMsg={setMsg} />}
+{activeTab === 'record' && data && <RecordView data={data} reload={reload} setMsg={setMsg} />}
+{activeTab === 'analysis' && data && <AnalysisView data={data} />}
+{activeTab === 'settings' && data && <SettingsView me={me} data={data} reload={reload} setMsg={setMsg} />}
+<nav className="bottom-nav">{tabs.map(([k, label, short]) => <button key={k} className={activeTab === k? 'active': ''} onClick={() => { setTab(k); setMsg('');}}><NavIcon k={k} /><span>{short}</span></button>)}</nav>
 </main>
 );
 }
@@ -329,7 +352,7 @@ return (<div>
 }
 return (
 <div>
-<div className="card"><h2>成員管理</h2>
+{isOwner && <div className="card"><h2>成員管理</h2>
 {data.members.map((m: Account) => (
 <div key={m.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'wrap'}}>
 <span style={{ flex: 1}}>{m.name}（{m.email}）· {ROLE_LABEL[m.role]} {!m.active? '· 已停用': ''}</span>
@@ -342,9 +365,8 @@ return (
 </>}
 </div>
 ))}
-{!isOwner && <p className="muted">僅老闆可指派權限與停用帳號。</p>}
 {memberSaved && <p style={{ color: '#16a34a', marginTop: 8 }}>已儲存</p>}
-</div>
+</div>}
 {isOwner && <div className="card"><h2>新增成員（配對碼）</h2>
 <p className="muted">產生一組 6 位數字配對碼，抄給對方；對方註冊登入後在等待畫面輸入配對碼，就自動取得你設定的角色。配對碼只能用一次。</p>
 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center'}}>

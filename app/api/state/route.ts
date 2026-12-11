@@ -6,10 +6,15 @@ export async function GET() {
   if (r instanceof Response) return r;
   const data = await loadData();
   const cfg = getOAuthConfig(data);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  // 依角色過濾資料：員工看不到營運數字與歷史檢查紀錄；店長可看營運紀錄，
+  // 但只拿得到今日檢查紀錄，拼不出完整區間分析；老闆拿完整資料。
+  const checkRuns = r.role === 'owner' ? data.checkRuns : data.checkRuns.filter((x) => x.date === today);
+  const dayRecords = r.role === 'staff' ? [] : data.dayRecords;
   return Response.json({
     account: publicAccount(r),
     templates: data.templates,
-    checkRuns: data.checkRuns, incidents: data.incidents, dayRecords: data.dayRecords,
+    checkRuns, incidents: data.incidents, dayRecords,
     members: r.role === 'owner' ? data.accounts.map(publicAccount) : data.accounts.filter((a) => a.active && a.role !== 'pending').map(publicAccount),
     settings: r.role === 'owner' ? { googleClientId: cfg.googleClientId, lineChannelId: cfg.lineChannelId } : { googleClientId: '', lineChannelId: '' },
     pairings: r.role === 'owner' ? (data.pairings || []) : [],
