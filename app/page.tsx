@@ -727,21 +727,28 @@ return (
 }
 
 
-// 角色權限設定（具「角色權限設定」子權限者可操作，老闆全部通過）：所有角色都可改名、調整權限、刪除（使用中不可刪）；老闆權限固定不在此設定。
-function PermissionChecks({ value, onChange, locked = [] }: { value: PageKey[]; onChange: (v: PageKey[]) => void; locked?: PageKey[] }) {
+// 角色權限設定（具「角色權限設定」子權限者可操作，老闆全部通過）：所有角色都可改名、調整權限、刪除（使用中不可刪）。
+// 權限呈現為膠囊按鈕：兩欄整齊排列，點一下切換開／關；hidden 的項目不呈現（老闆必帶的成員管理／角色權限設定）。
+function PermissionChips({ value, onChange, hidden = [] }: { value: PageKey[]; onChange: (v: PageKey[]) => void; hidden?: PageKey[] }) {
 return (
-<div style={{ margin: '8px 0' }}>
-{PERMISSION_GROUPS.map(([group, defs]) => (
-<div key={group} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 14px', alignItems: 'center', marginBottom: 4 }}>
-<span className="muted" style={{ fontSize: 13, minWidth: 34 }}>{group}</span>
-{defs.map(([k, label]) => (
-<label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 15, minHeight: 36 }}>
-<input type="checkbox" checked={locked.includes(k) || value.includes(k)} disabled={locked.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} style={{ width: 20, height: 20 }} />
-{label}
-</label>
-))}
+<div style={{ margin: '10px 0' }}>
+{PERMISSION_GROUPS.map(([group, defs]) => {
+const visible = defs.filter(([k]) => !hidden.includes(k));
+if (visible.length === 0) return null;
+return (
+<div key={group} className="perm-group">
+<div className="perm-group-label">{group}</div>
+<div className="perm-grid">
+{visible.map(([k, label]) => {
+const on = value.includes(k);
+return (
+<button key={k} type="button" aria-pressed={on} className={on ? 'perm-chip on' : 'perm-chip'} onClick={() => onChange(on ? value.filter((x) => x !== k) : [...value, k])}>{on ? '✓ ' : ''}{label}</button>
+);
+})}
 </div>
-))}
+</div>
+);
+})}
 </div>
 );
 }
@@ -757,7 +764,7 @@ return (
 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap' }}>
 <input value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} aria-label="角色名稱" style={{ flex: 1, minWidth: 0 }} />
 </div>
-<PermissionChecks value={perms} onChange={(v) => { setPerms(v); setSaved(false); }} />
+<PermissionChips value={perms} onChange={(v) => { setPerms(v); setSaved(false); }} />
 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
 <button className="ghost small" disabled={busy || !dirty} onClick={async () => { setBusy(true); try { await api('/api/roles', { id: role.id, name: name.trim(), permissions: perms }, 'PATCH'); setSaved(true); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>{busy ? '儲存中…' : '儲存'}</button>
 <button className="ghost small" disabled={busy} onClick={async () => { if (!window.confirm(`確定要刪除「${role.name}」角色嗎？`)) return; setBusy(true); try { await api('/api/roles', { id: role.id }, 'DELETE'); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>刪除角色</button>
@@ -766,7 +773,7 @@ return (
 </div>
 );
 }
-// 老闆列：名稱固定「老闆」不可改、無刪除；成員管理與角色權限設定必帶鎖定，其餘勾選控制老闆自己畫面顯示。
+// 老闆列：名稱固定「老闆」不可改、無刪除；成員管理與角色權限設定必帶、不呈現（後端強制保留），其餘膠囊控制老闆自己畫面顯示。
 function OwnerRow({ ownerPages, reload, setMsg }: any) {
 const [perms, setPerms] = useState<PageKey[]>(ownerPages || []);
 const [busy, setBusy] = useState(false);
@@ -778,7 +785,7 @@ return (
 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap' }}>
 <input value="老闆" disabled aria-label="角色名稱" style={{ flex: 1, minWidth: 0 }} />
 </div>
-<PermissionChecks value={perms} locked={['members', 'roles']} onChange={(v) => { setPerms(v); setSaved(false); }} />
+<PermissionChips value={perms} hidden={['members', 'roles']} onChange={(v) => { setPerms(v); setSaved(false); }} />
 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
 <button className="ghost small" disabled={busy || !dirty} onClick={async () => { setBusy(true); try { await api('/api/settings', { ownerPages: perms }); setSaved(true); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>{busy ? '儲存中…' : '儲存'}</button>
 {saved && !dirty && <span style={{ color: '#16a34a', fontWeight: 700 }}>已儲存</span>}
@@ -794,14 +801,14 @@ const [err, setErr] = useState('');
 return (
 <div className="card">
 <div className="card-head"><h2>角色權限設定</h2></div>
-<p className="muted" style={{ margin: '0 0 12px' }}>勾選每個角色開放的頁面與設定子功能；沒開放的不會出現在該角色的導覽與設定頁，後端也會擋資料。老闆的成員管理與角色權限設定必帶，其餘勾選只控制老闆自己畫面顯示。</p>
+<p className="muted" style={{ margin: '0 0 12px' }}>點膠囊切換每個角色開放的頁面與設定子功能；沒開放的不會出現在該角色的導覽與設定頁，後端也會擋資料。老闆列的選擇只控制老闆自己畫面顯示。</p>
 {isOwner && <OwnerRow ownerPages={ownerPages} reload={reload} setMsg={setMsg} />}
 {roles.length === 0 && <p className="muted" style={{ marginTop: 12 }}>目前沒有任何角色，請在下方新增角色後，再指派給成員。</p>}
 {roles.map((r: RoleDef) => <RoleRow key={r.id} role={r} reload={reload} setMsg={setMsg} />)}
 <div style={{ borderTop: '1px solid #eee', paddingTop: 14 }}>
 <h3 style={{ margin: '0 0 8px' }}>新增自訂角色</h3>
 <input value={newName} onChange={(e) => { setNewName(e.target.value); setErr(''); }} placeholder="角色名稱，例如：副店長、工讀生" />
-<PermissionChecks value={newPerms} onChange={setNewPerms} />
+<PermissionChips value={newPerms} onChange={setNewPerms} />
 <button className="primary" disabled={busy} onClick={async () => { if (!newName.trim()) { setErr('請填寫角色名稱'); return; } setBusy(true); setErr(''); try { await api('/api/roles', { name: newName.trim(), permissions: newPerms }); setNewName(''); await reload(); } catch (e: any) { setErr(e.message); } finally { setBusy(false); } }}>{busy ? '新增中…' : '新增角色'}</button>
 {err && <p style={{ color: '#dc2626', marginTop: 8 }}>{err}</p>}
 </div>

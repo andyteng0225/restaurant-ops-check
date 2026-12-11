@@ -96,3 +96,11 @@ a.download-link { display: inline-flex; align-items: center; min-height: 44px; t
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: nowrap; padding-bottom: 10px; margin-bottom: 2px; }
 .card-head h2 { margin: 0; line-height: 1.2; min-width: 0; }
 .card-head button { flex-shrink: 0; white-space: nowrap; align-self: center; }
+
+/* 角色權限膠囊按鈕：兩欄整齊排列，點一下切換；開放＝品牌色實心白字，未開放＝淺色底外框灰字 */
+.perm-group { margin-bottom: 10px; }
+.perm-group:last-child { margin-bottom: 0; }
+.perm-group-label { font-size: 13px; color: #777; margin-bottom: 6px; }
+.perm-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+button.perm-chip { min-height: 44px; padding: 10px 8px; border-radius: 999px; border: 1px solid #d6d0c4; background: #f8f5ef; color: #888; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.perm-chip.on { background: #b45309; border-color: #b45309; color: #fff; font-weight: 700; }
