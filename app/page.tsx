@@ -31,7 +31,14 @@ const [msg, setMsg] = useState('');
 const [oauthCfg, setOauthCfg] = useState({ googleConfigured: false, lineConfigured: false, googleClientId: '', lineChannelId: ''});
 
 const loadState = useCallback(async () => {
-try { const j = await fetch('/api/state').then((r) => r.json()); if (j.account) { setData(j); setMe(j.account);} else { setData(null); setMe(null);}} catch { setData(null);}
+try {
+const j = await fetch('/api/state').then((r) => r.json());
+if (j.account) { setData(j); setMe(j.account); return; }
+// /api/state 會擋 pending 帳號（403、無 account）：改抓 /api/auth/me，
+// 若仍有帳號就停在「等待指派權限」畫面，不要把 me 清掉彈回登入頁。
+const m = await fetch('/api/auth/me').then((r) => r.json()).catch(() => ({ account: null }));
+if (m.account) { setData(null); setMe(m.account); } else { setData(null); setMe(null); }
+} catch { setData(null); }
 }, []);
 
 useEffect(() => {
@@ -103,8 +110,8 @@ return (
 <button className="primary" onClick={submit}>{mode === 'register'? '註冊（第一位註冊者為老闆）': '登入'}</button>
 {msg && <p style={{ color: '#dc2626'}}>{msg}</p>}
 <hr style={{ margin: '16px 0'}} />
-<button className="ghost" style={{ width: '100%', marginBottom: 8}} onClick={() => oauth('google')}>Google（Gmail）登入{!oauthCfg.googleConfigured? ' — 尚未設定': ''}</button>
-<button className="ghost" style={{ width: '100%'}} onClick={() => oauth('line')}>LINE 登入{!oauthCfg.lineConfigured? ' — 尚未設定': ''}</button>
+<button className="ghost" style={{ width: '100%', marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8}} onClick={() => oauth('google')}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"/></svg>Google 登入{!oauthCfg.googleConfigured? ' — 尚未設定': ''}</button>
+<button className="ghost" style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8}} onClick={() => oauth('line')}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style={{ flexShrink: 0 }}><rect width="24" height="24" rx="5" fill="#06C755"/><path fill="#fff" d="M12 4.5c-4.6 0-8.3 2.9-8.3 6.4 0 2 1.2 3.8 3 4.9l-.7 2.7 2.9-1.6c.7.2 1.4.3 2.1.3 4.6 0 8.3-2.9 8.3-6.4S16.6 4.5 12 4.5z"/><text x="12" y="13.4" textAnchor="middle" fontSize="6" fontWeight="700" fill="#06C755" fontFamily="Arial, sans-serif">LINE</text></svg>LINE 登入{!oauthCfg.lineConfigured? ' — 尚未設定': ''}</button>
 <p className="muted">Google / LINE 尚未設定時，按鈕會提示需要老闆先設定。</p>
 </div>
 </main>
