@@ -8,16 +8,19 @@ export interface Account { id: string; email: string; name: string; passwordHash
 export interface Pairing { code: string; role: 'manager' | 'staff'; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null; }
 export interface Session { token: string; accountId: string; expiresAt: string; }
 export interface TemplateItem { id: string; label: string; enabled: boolean; order: number; }
-export interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' | 'na'; note: string; }
+export interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' | 'na'; note: string; photoUrl?: string; }
 export interface CheckRun { id: string; type: 'open' | 'close'; date: string; accountId: string; items: CheckItem[]; submittedAt: string; }
-export interface Incident { id: string; date: string; area: string; severity: 'low' | 'medium' | 'high'; description: string; status: 'open' | 'resolved'; accountId: string; createdAt: string; resolvedAt?: string | null; }
+export interface Incident { id: string; date: string; area: string; severity: 'low' | 'medium' | 'high'; description: string; status: 'open' | 'in_progress' | 'resolved'; accountId: string; createdAt: string; resolvedAt?: string | null; assigneeId?: string | null; photoUrl?: string; }
 export interface DayRecord { id: string; date: string; revenue: number; guests: number; orders: number; note: string; accountId: string; updatedAt: string; }
+// LINE 通知事件紀錄（僅訊息內容與狀態，絕不存放任何權杖；store 為公開存取）。
+export interface NotificationEvent { id: string; type: 'checkrun' | 'incident'; message: string; status: 'sent' | 'skipped' | 'failed'; createdAt: string; }
 export interface StoreData {
   accounts: Account[]; sessions: Session[];
   templates: { open: TemplateItem[]; close: TemplateItem[] };
   checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[];
-  settings: { googleClientId: string; lineChannelId: string };
+  settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string };
   pairings: Pairing[];
+  notifications: NotificationEvent[];
 }
 
 const OPEN_DEFAULT = ['店內外環境清潔完成，地面無垃圾雜物','招牌、燈光、空調、音響設備正常運作','收銀機、POS 系統與發票機正常','今日菜單、特餐與售完品項已確認','食材備料充足，效期與冷藏溫度正常','餐具、杯具、紙巾等耗材補充完成','員工出勤確認，制服儀容整齊','洗手間清潔完成，備品充足','開店前安全檢查：瓦斯、電源、消防設備正常','今日營業目標與注意事項已向團隊說明'];
@@ -31,9 +34,33 @@ export function defaultData(): StoreData {
       close: CLOSE_DEFAULT.map((label, i) => ({ id: `close-${i + 1}`, label, enabled: true, order: i + 1 })),
     },
     checkRuns: [], incidents: [], dayRecords: [],
-    settings: { googleClientId: '', lineChannelId: '' },
+    settings: { googleClientId: '', lineChannelId: '', lineOwnerUserId: '' },
     pairings: [],
+    notifications: [],
   };
+}
+
+// 相容舊資料：缺欄位補預設值；settings 須與預設合併（淺層展開會整包覆蓋）。
+export function normalizeData(raw: any): StoreData {
+  const base = defaultData();
+  // 原地補欄位（保留物件參照，避免快取中的 data 被換掉造成寫入遺失）。
+  const data: StoreData = (raw && typeof raw === 'object') ? raw : base;
+  for (const k of Object.keys(base) as (keyof StoreData)[]) {
+    if ((data as any)[k] === undefined) (data as any)[k] = (base as any)[k];
+  }
+  if (!data.settings || typeof data.settings !== 'object') data.settings = { ...base.settings };
+  for (const k of Object.keys(base.settings) as (keyof StoreData['settings'])[]) {
+    if (data.settings[k] === undefined) data.settings[k] = base.settings[k];
+  }
+  if (!Array.isArray(data.notifications)) data.notifications = [];
+  if (!Array.isArray(data.pairings)) data.pairings = [];
+  if (!Array.isArray(data.accounts)) data.accounts = [];
+  if (!Array.isArray(data.sessions)) data.sessions = [];
+  if (!Array.isArray(data.checkRuns)) data.checkRuns = [];
+  if (!Array.isArray(data.incidents)) data.incidents = [];
+  if (!Array.isArray(data.dayRecords)) data.dayRecords = [];
+  if (!data.templates || !Array.isArray(data.templates.open) || !Array.isArray(data.templates.close)) data.templates = base.templates;
+  return data;
 }
 
 const TMP_FILE = '/tmp/restaurant-ops-check-data.json';
@@ -54,7 +81,7 @@ async function loadFromBlob(): Promise<StoreData | null> {
     const r = await fetch(blob.url, { cache: 'no-store' });
     if (!r.ok) return null;
     const data = await r.json();
-    return { ...defaultData(), ...data };
+    return normalizeData(data);
   } catch { return null; }
 }
 
@@ -69,12 +96,12 @@ async function saveToBlob(data: StoreData): Promise<boolean> {
 }
 
 export async function loadData(): Promise<StoreData> {
-  if (g.__roc_data) return g.__roc_data as StoreData;
+  if (g.__roc_data) { g.__roc_data = normalizeData(g.__roc_data); return g.__roc_data as StoreData; }
   let data: StoreData | null = null;
   // 優先讀 Blob（Vercel 上以 OIDC + 已連接商店認證；本機無憑證時失敗即退回 /tmp）。
   data = await loadFromBlob();
   if (!data) {
-    try { if (fs.existsSync(TMP_FILE)) data = { ...defaultData(), ...JSON.parse(fs.readFileSync(TMP_FILE, 'utf8')) }; } catch {}
+    try { if (fs.existsSync(TMP_FILE)) data = normalizeData(JSON.parse(fs.readFileSync(TMP_FILE, 'utf8'))); } catch {}
   }
   if (!data) data = defaultData();
   g.__roc_data = data;

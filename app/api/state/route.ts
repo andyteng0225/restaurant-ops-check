@@ -16,7 +16,17 @@ export async function GET() {
     templates: data.templates,
     checkRuns, incidents: data.incidents, dayRecords,
     members: r.role === 'owner' ? data.accounts.map(publicAccount) : data.accounts.filter((a) => a.active && a.role !== 'pending').map(publicAccount),
-    settings: r.role === 'owner' ? { googleClientId: cfg.googleClientId, lineChannelId: cfg.lineChannelId } : { googleClientId: '', lineChannelId: '' },
+    settings: r.role === 'owner'
+      ? {
+          googleClientId: cfg.googleClientId,
+          lineChannelId: cfg.lineChannelId,
+          lineOwnerUserId: data.settings.lineOwnerUserId || '',
+          // 只表示環境變數權杖是否存在，絕不回傳權杖內容。
+          lineNotifyConfigured: !!process.env.LINE_MESSAGING_ACCESS_TOKEN,
+        }
+      : { googleClientId: '', lineChannelId: '', lineOwnerUserId: '', lineNotifyConfigured: false },
     pairings: r.role === 'owner' ? (data.pairings || []) : [],
+    // 最近 20 筆通知紀錄（新到舊），僅老闆可見。
+    notifications: r.role === 'owner' ? (data.notifications || []).slice(-20).reverse() : [],
   });
 }

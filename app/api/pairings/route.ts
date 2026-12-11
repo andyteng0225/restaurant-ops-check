@@ -6,6 +6,8 @@ export async function POST(req: Request) {
   const acc = await getSessionAccount();
   const r = requireOwner(acc); if (r instanceof Response) return r;
   const { role, name } = await req.json().catch(() => ({}));
+  const trimmedName = String(name || '').trim();
+  if (!trimmedName) return Response.json({ error: '請填寫成員名稱' }, { status: 400 });
   const pr: 'manager' | 'staff' = role === 'staff' ? 'staff' : 'manager';
   const data = await loadData();
   const usedCodes = new Set((data.pairings || []).map((p) => p.code));
@@ -16,7 +18,7 @@ export async function POST(req: Request) {
   }
   if (!code) return Response.json({ error: '配對碼產生失敗，請再試一次' }, { status: 500 });
   const pairing = {
-    code, role: pr, name: String(name || '').trim(),
+    code, role: pr, name: trimmedName,
     createdBy: r.id, usedByAccountId: null as string | null,
     createdAt: todayStr(), usedAt: null as string | null,
   };
