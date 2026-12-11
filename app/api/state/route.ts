@@ -32,8 +32,9 @@ export async function GET() {
           lineOwnerUserId: data.settings.lineOwnerUserId || '',
           // 只表示環境變數權杖是否存在，絕不回傳權杖內容。
           lineNotifyConfigured: !!process.env.LINE_MESSAGING_ACCESS_TOKEN,
+          ownerPages: data.settings.ownerPages,
         }
-      : { googleClientId: '', lineChannelId: '', lineOwnerUserId: '', lineNotifyConfigured: false },
+      : { googleClientId: '', lineChannelId: '', lineOwnerUserId: '', lineNotifyConfigured: false, ownerPages: [] },
     pairings: perms.includes('members') ? (data.pairings || []) : [],
     // 最近 20 筆通知紀錄（新到舊），僅老闆可見。
     notifications: r.role === 'owner' ? (data.notifications || []).slice(-20).reverse() : [],

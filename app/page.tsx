@@ -12,7 +12,7 @@ interface Incident { id: string; date: string; area: string; severity: 'low' | '
 interface DayRecord { id: string; date: string; revenue: number; guests: number; orders: number; note: string;}
 interface Pairing { code: string; role: string; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null;}
 interface NotificationEvent { id: string; type: 'checkrun' | 'incident'; message: string; status: 'sent' | 'skipped' | 'failed'; createdAt: string;}
-interface StateData { account: Account; templates: { open: TemplateItem[]; close: TemplateItem[]}; checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[]; members: Account[]; roles: RoleDef[]; settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string; lineNotifyConfigured: boolean}; pairings: Pairing[]; notifications: NotificationEvent[];}
+interface StateData { account: Account; templates: { open: TemplateItem[]; close: TemplateItem[]}; checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[]; members: Account[]; roles: RoleDef[]; settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string; lineNotifyConfigured: boolean; ownerPages?: PageKey[]}; pairings: Pairing[]; notifications: NotificationEvent[];}
 
 const ROLE_LABEL: Record<string, string> = { owner: '老闆', manager: '店長', staff: '員工', pending: '等待指派權限'};
 const PAGE_DEFS: [string, string, string][] = [['today', '今日總覽', '總覽'], ['open', '開店檢查', '開店'], ['close', '打烊檢查', '打烊'], ['incident', '異狀回報', '異狀'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']];
@@ -259,10 +259,13 @@ const or = rate(openRun), cr = rate(closeRun);
 const isOwner = me.role === 'owner';
 const perms: PageKey[] = me.permissions || (isOwner ? ['today', 'open', 'close', 'incident', 'record', 'analysis', ...SETTINGS_KEYS] : ['today', 'open', 'close', 'incident']);
 // 導覽依角色權限顯示；老闆維持既有四頁。沒開放的頁面不出現。
-const OWNER_TABS: [string, string, string][] = [['today', '今日總覽', '總覽'], ['record', '營運紀錄', '紀錄'], ['analysis', '區間分析', '分析'], ['settings', '設定', '設定']];
-const tabs: [string, string, string][] = isOwner ? OWNER_TABS : PAGE_DEFS.filter(([k]) => k === 'settings' ? SETTINGS_KEYS.some((sk) => perms.includes(sk)) : perms.includes(k as PageKey));
+// 老闆導覽依角色權限設定裡「老闆」列的勾選顯示（只控制顯示，後端權限完整）；設定分頁因成員管理／角色權限設定必帶而永遠存在。
+const ownerPages: PageKey[] = data?.settings?.ownerPages || ['today', 'record', 'analysis', 'members', 'roles', 'templateOpen', 'templateClose'];
+const tabs: [string, string, string][] = PAGE_DEFS.filter(([k]) => k === 'settings'
+  ? (isOwner || SETTINGS_KEYS.some((sk) => perms.includes(sk)))
+  : (isOwner ? ownerPages.includes(k as PageKey) : perms.includes(k as PageKey)));
 const activeTab = tabs.some(([k]) => k === tab) ? tab : (tabs[0]?.[0] || 'today');
-const canSeeRevenue = isOwner || perms.includes('record');
+const canSeeRevenue = isOwner ? ownerPages.includes('record') : perms.includes('record');
 return (
 <main className="app-main">
 <header className="app-header">
@@ -725,7 +728,7 @@ return (
 
 
 // 角色權限設定（具「角色權限設定」子權限者可操作，老闆全部通過）：所有角色都可改名、調整權限、刪除（使用中不可刪）；老闆權限固定不在此設定。
-function PermissionChecks({ value, onChange }: { value: PageKey[]; onChange: (v: PageKey[]) => void }) {
+function PermissionChecks({ value, onChange, locked = [] }: { value: PageKey[]; onChange: (v: PageKey[]) => void; locked?: PageKey[] }) {
 return (
 <div style={{ margin: '8px 0' }}>
 {PERMISSION_GROUPS.map(([group, defs]) => (
@@ -733,7 +736,7 @@ return (
 <span className="muted" style={{ fontSize: 13, minWidth: 34 }}>{group}</span>
 {defs.map(([k, label]) => (
 <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 15, minHeight: 36 }}>
-<input type="checkbox" checked={value.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} style={{ width: 20, height: 20 }} />
+<input type="checkbox" checked={locked.includes(k) || value.includes(k)} disabled={locked.includes(k)} onChange={(e) => onChange(e.target.checked ? [...value, k] : value.filter((x) => x !== k))} style={{ width: 20, height: 20 }} />
 {label}
 </label>
 ))}
@@ -763,7 +766,27 @@ return (
 </div>
 );
 }
-function RolePermissionsCard({ roles, reload, setMsg }: any) {
+// 老闆列：名稱固定「老闆」不可改、無刪除；成員管理與角色權限設定必帶鎖定，其餘勾選控制老闆自己畫面顯示。
+function OwnerRow({ ownerPages, reload, setMsg }: any) {
+const [perms, setPerms] = useState<PageKey[]>(ownerPages || []);
+const [busy, setBusy] = useState(false);
+const [saved, setSaved] = useState(false);
+useEffect(() => { setPerms(ownerPages || []); }, [JSON.stringify(ownerPages)]);
+const dirty = JSON.stringify([...perms].sort()) !== JSON.stringify([...(ownerPages || [])].sort());
+return (
+<div style={{ borderTop: '1px solid #eee', padding: '12px 0' }}>
+<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'nowrap' }}>
+<input value="老闆" disabled aria-label="角色名稱" style={{ flex: 1, minWidth: 0 }} />
+</div>
+<PermissionChecks value={perms} locked={['members', 'roles']} onChange={(v) => { setPerms(v); setSaved(false); }} />
+<div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+<button className="ghost small" disabled={busy || !dirty} onClick={async () => { setBusy(true); try { await api('/api/settings', { ownerPages: perms }); setSaved(true); await reload(); } catch (e: any) { setMsg(e.message); } finally { setBusy(false); } }}>{busy ? '儲存中…' : '儲存'}</button>
+{saved && !dirty && <span style={{ color: '#16a34a', fontWeight: 700 }}>已儲存</span>}
+</div>
+</div>
+);
+}
+function RolePermissionsCard({ roles, reload, setMsg, isOwner, ownerPages }: any) {
 const [newName, setNewName] = useState('');
 const [newPerms, setNewPerms] = useState<PageKey[]>(['today', 'open', 'close', 'incident']);
 const [busy, setBusy] = useState(false);
@@ -771,7 +794,8 @@ const [err, setErr] = useState('');
 return (
 <div className="card">
 <div className="card-head"><h2>角色權限設定</h2></div>
-<p className="muted" style={{ margin: '8px 0 0' }}>勾選每個角色開放的頁面與設定子功能；沒開放的不會出現在該角色的導覽與設定頁，後端也會擋資料。老闆權限固定，不在此設定。</p>
+<p className="muted" style={{ margin: '8px 0 0' }}>勾選每個角色開放的頁面與設定子功能；沒開放的不會出現在該角色的導覽與設定頁，後端也會擋資料。老闆的成員管理與角色權限設定必帶，其餘勾選只控制老闆自己畫面顯示。</p>
+{isOwner && <OwnerRow ownerPages={ownerPages} reload={reload} setMsg={setMsg} />}
 {roles.length === 0 && <p className="muted" style={{ marginTop: 12 }}>目前沒有任何角色，請在下方新增角色後，再指派給成員。</p>}
 {roles.map((r: RoleDef) => <RoleRow key={r.id} role={r} reload={reload} setMsg={setMsg} />)}
 <div style={{ borderTop: '1px dashed #e5ddd0', paddingTop: 14, marginTop: 4 }}>
@@ -788,10 +812,11 @@ return (
 function SettingsView({ me, data, reload, setMsg}: any) {
 const isOwner = me.role === 'owner';
 const myPerms: PageKey[] = me.permissions || [];
-const canMembers = isOwner || myPerms.includes('members');
-const canRoles = isOwner || myPerms.includes('roles');
-const canTemplateOpen = isOwner || myPerms.includes('templateOpen');
-const canTemplateClose = isOwner || myPerms.includes('templateClose');
+const ownerPages: PageKey[] = data.settings.ownerPages || ['today', 'record', 'analysis', 'members', 'roles', 'templateOpen', 'templateClose'];
+const canMembers = isOwner ? ownerPages.includes('members') : myPerms.includes('members');
+const canRoles = isOwner ? ownerPages.includes('roles') : myPerms.includes('roles');
+const canTemplateOpen = isOwner ? ownerPages.includes('templateOpen') : myPerms.includes('templateOpen');
+const canTemplateClose = isOwner ? ownerPages.includes('templateClose') : myPerms.includes('templateClose');
 const roles: RoleDef[] = data.roles || [];
 const [googleId, setGoogleId] = useState(data.settings.googleClientId || ''); const [lineId, setLineId] = useState(data.settings.lineChannelId || ''); const [saved, setSaved] = useState(false);
 const [memberSaved, setMemberSaved] = useState(false);
@@ -858,7 +883,7 @@ return <div key={p.code} style={{ borderTop: '1px solid #eee', padding: '8px 0',
 </>}
 </div>
 </div>}
-{canRoles && <RolePermissionsCard roles={roles} reload={reload} setMsg={setMsg} />}
+{canRoles && <RolePermissionsCard roles={roles} reload={reload} setMsg={setMsg} isOwner={isOwner} ownerPages={ownerPages} />}
 {canTemplateOpen && <TemplateList type="open" title="開店檢查表範本" items={data.templates.open} canEdit={true} reload={reload} setMsg={setMsg} />}
 {canTemplateClose && <TemplateList type="close" title="打烊檢查表範本" items={data.templates.close} canEdit={true} reload={reload} setMsg={setMsg} />}
 {isOwner && <div className="card"><h2>LINE 通知老闆</h2>

@@ -31,6 +31,16 @@ export function permissionsFor(data: StoreData, acc: { role: string }): PageKey[
 export function hasPermission(data: StoreData, acc: { role: string }, page: PageKey): boolean {
   return permissionsFor(data, acc).includes(page);
 }
+// 老闆自己畫面顯示哪些頁面／設定卡片（只控制顯示，老闆後端權限永遠完整）。
+// 成員管理與角色權限設定必帶鎖定，避免老闆把自己鎖在外面；預設維持老闆現有畫面（總覽／紀錄／分析／設定全卡）。
+export const OWNER_LOCKED_KEYS: PageKey[] = ['members', 'roles'];
+export function defaultOwnerPages(): PageKey[] {
+  return ['today', 'record', 'analysis', 'members', 'roles', 'templateOpen', 'templateClose'];
+}
+export function sanitizeOwnerPages(v: unknown): PageKey[] {
+  const picked = sanitizePermissions(v);
+  return PAGE_KEYS.filter((k) => picked.includes(k) || OWNER_LOCKED_KEYS.includes(k));
+}
 export function roleNameFor(data: StoreData, role: string): string {
   if (role === 'owner') return '老闆';
   if (role === 'pending') return '等待指派權限';
@@ -52,7 +62,7 @@ export interface StoreData {
   accounts: Account[]; sessions: Session[];
   templates: { open: TemplateItem[]; close: TemplateItem[] };
   checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[];
-  settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string };
+  settings: { googleClientId: string; lineChannelId: string; lineOwnerUserId: string; ownerPages: PageKey[] };
   pairings: Pairing[];
   notifications: NotificationEvent[];
   roles: RoleDef[];
@@ -69,7 +79,7 @@ export function defaultData(): StoreData {
       close: CLOSE_DEFAULT.map((label, i) => ({ id: `close-${i + 1}`, label, enabled: true, order: i + 1 })),
     },
     checkRuns: [], incidents: [], dayRecords: [],
-    settings: { googleClientId: '', lineChannelId: '', lineOwnerUserId: '' },
+    settings: { googleClientId: '', lineChannelId: '', lineOwnerUserId: '', ownerPages: defaultOwnerPages() },
     pairings: [],
     notifications: [],
     roles: defaultRoles(),
@@ -86,8 +96,9 @@ export function normalizeData(raw: any): StoreData {
   }
   if (!data.settings || typeof data.settings !== 'object') data.settings = { ...base.settings };
   for (const k of Object.keys(base.settings) as (keyof StoreData['settings'])[]) {
-    if (data.settings[k] === undefined) data.settings[k] = base.settings[k];
+    if ((data.settings as any)[k] === undefined) (data.settings as any)[k] = (base.settings as any)[k];
   }
+  data.settings.ownerPages = Array.isArray(data.settings.ownerPages) ? sanitizeOwnerPages(data.settings.ownerPages) : defaultOwnerPages();
   if (!Array.isArray(data.notifications)) data.notifications = [];
   if (!Array.isArray(data.pairings)) data.pairings = [];
   if (!Array.isArray(data.accounts)) data.accounts = [];
