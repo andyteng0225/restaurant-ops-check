@@ -3,7 +3,7 @@ import path from 'path';
 
 // 資料結構：單一 JSON，保存 accounts / sessions / 範本 / 紀錄。
 export type Role = 'owner' | 'manager' | 'staff' | 'pending';
-export interface Account { id: string; email: string; name: string; passwordHash: string; salt: string; role: Role; active: boolean; provider?: 'email' | 'google' | 'line'; createdAt: string; }
+export interface Account { id: string; email: string; name: string; passwordHash: string; salt: string; role: Role; active: boolean; provider?: 'email' | 'google' | 'line'; lineUserId?: string; createdAt: string; }
 export interface Session { token: string; accountId: string; expiresAt: string; }
 export interface TemplateItem { id: string; label: string; enabled: boolean; order: number; }
 export interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' | 'na'; note: string; }

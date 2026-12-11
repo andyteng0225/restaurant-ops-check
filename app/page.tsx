@@ -277,7 +277,7 @@ return <p key={d}>{d}：{pct === null? '無紀錄': `${pct}%（${ok}/${items.len
 function SettingsView({ me, data, reload, setMsg}: any) {
 const isOwner = me.role === 'owner';
 const [newOpen, setNewOpen] = useState(''); const [newClose, setNewClose] = useState('');
-const [googleId, setGoogleId] = useState(data.settings.googleClientId || ''); const [lineId, setLineId] = useState(data.settings.lineChannelId || '');
+const [googleId, setGoogleId] = useState(data.settings.googleClientId || ''); const [lineId, setLineId] = useState(data.settings.lineChannelId || ''); const [saved, setSaved] = useState(false);
 async function tplAction(type: string, action: string, item?: any, label?: string) {
 try {
 if (action === 'add') await api('/api/templates', { type, label});
@@ -317,10 +317,11 @@ return (
 <div className="card"><h2>開店檢查表範本</h2>{tplList('open', newOpen, setNewOpen)}</div>
 <div className="card"><h2>打烊檢查表範本</h2>{tplList('close', newClose, setNewClose)}</div>
 {isOwner && <div className="card"><h2>第三方登入設定（僅老闆）</h2>
-<label>Google Client ID</label><input value={googleId} onChange={(e) => setGoogleId(e.target.value)} placeholder="未設定時可用環境變數 GOOGLE_CLIENT_ID" style={{ marginBottom: 8}} />
-<label>LINE Channel ID</label><input value={lineId} onChange={(e) => setLineId(e.target.value)} placeholder="未設定時可用環境變數 LINE_CHANNEL_ID" style={{ marginBottom: 8}} />
+<label>Google Client ID</label><input value={googleId} onChange={(e) => { setGoogleId(e.target.value); setSaved(false); }} placeholder="未設定時可用環境變數 GOOGLE_CLIENT_ID" style={{ marginBottom: 8}} />
+<label>LINE Channel ID</label><input value={lineId} onChange={(e) => { setLineId(e.target.value); setSaved(false); }} placeholder="未設定時可用環境變數 LINE_CHANNEL_ID" style={{ marginBottom: 8}} />
 <p className="muted">Client Secret 請用環境變數 GOOGLE_OAUTH_CLIENT_SECRET / LINE_CHANNEL_SECRET 設定，不存放在此。</p>
-<button className="primary" onClick={async () => { try { await api('/api/settings', { googleClientId: googleId, lineChannelId: lineId}); setMsg('第三方登入設定已儲存'); await reload();} catch (e: any) { setMsg(e.message);}}}>儲存設定</button>
+<button className="primary" onClick={async () => { try { await api('/api/settings', { googleClientId: googleId, lineChannelId: lineId}); setSaved(true); await reload();} catch (e: any) { setSaved(false); setMsg(e.message);}}}>儲存設定</button>
+{saved && <p style={{ color: '#16a34a', marginTop: 8 }}>第三方登入設定已儲存</p>}
 </div>}
 </div>
 );
