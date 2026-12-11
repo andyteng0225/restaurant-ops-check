@@ -57,7 +57,9 @@ async function loadFromBlob(): Promise<StoreData | null> {
 async function saveToBlob(data: StoreData): Promise<boolean> {
   try {
     const { put } = await import('@vercel/blob');
-    await put('data.json', JSON.stringify(data), { access: 'public', addRandomSuffix: false, contentType: 'application/json' });
+    // @vercel/blob v2：已連接商店時以 Vercel OIDC（VERCEL_OIDC_TOKEN + BLOB_STORE_ID）自動取權杖，
+    // 不需 BLOB_READ_WRITE_TOKEN；若有設定該變數也會沿用。v2 預設禁止覆寫既有檔案，須明確允許。
+    await put('data.json', JSON.stringify(data), { access: 'public', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
     return true;
   } catch { return false; }
 }
@@ -65,7 +67,8 @@ async function saveToBlob(data: StoreData): Promise<boolean> {
 export async function loadData(): Promise<StoreData> {
   if (g.__roc_data) return g.__roc_data as StoreData;
   let data: StoreData | null = null;
-  if (process.env.BLOB_READ_WRITE_TOKEN) data = await loadFromBlob();
+  // 優先讀 Blob（Vercel 上以 OIDC + 已連接商店認證；本機無憑證時失敗即退回 /tmp）。
+  data = await loadFromBlob();
   if (!data) {
     try { if (fs.existsSync(TMP_FILE)) data = { ...defaultData(), ...JSON.parse(fs.readFileSync(TMP_FILE, 'utf8')) }; } catch {}
   }
@@ -76,7 +79,7 @@ export async function loadData(): Promise<StoreData> {
 
 export async function saveData(data: StoreData): Promise<void> {
   g.__roc_data = data;
-  if (process.env.BLOB_READ_WRITE_TOKEN) { if (await saveToBlob(data)) return; }
+  if (await saveToBlob(data)) return;
   try { fs.mkdirSync(path.dirname(TMP_FILE), { recursive: true }); fs.writeFileSync(TMP_FILE, JSON.stringify(data)); } catch {}
 }
 

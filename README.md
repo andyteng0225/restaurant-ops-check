@@ -1,4 +1,4 @@
-# 餐廳營運查核網站
+# 開店通 OpenCheck
 
 台灣版 MeazureUp 概念的餐廳每日營運查核工具：今日總覽、開店／打烊檢查表、異狀回報、營運紀錄、區間分析、成員與範本設定，以及 Email 登入系統（另可接 Google / LINE 登入）。
 
@@ -29,14 +29,14 @@ npm start        # 以正式模式啟動
 
 本專案**沒有接 Supabase、沒有外部資料庫、沒有 Prisma**。資料以一個 JSON 結構（`lib/store.ts`）保存 accounts、sessions、檢查表範本、check runs、異狀、營運紀錄：
 
-- 若設定環境變數 `BLOB_READ_WRITE_TOKEN`，使用 Vercel Blob（`@vercel/blob`）存一個 `data.json`，重啟／重新部署後資料不遺失。
-- 若未設定，退回 Node 全域記憶體，開發時另寫一份到 `/tmp/restaurant-ops-check-data.json`，方便本機重啟後仍可讀回（正式環境請務必設定 Blob）。
+- 資料以 Vercel Blob（`@vercel/blob` v2）存一個 `data.json`：只要在 Vercel 把 Blob 商店連到專案，部署時即以 OIDC（`VERCEL_OIDC_TOKEN` + `BLOB_STORE_ID`）自動認證，不需手動複製權杖；重啟／重新部署後資料不遺失。
+- 若未連接 Blob（例如本機開發），退回 Node 全域記憶體，開發時另寫一份到 `/tmp/restaurant-ops-check-data.json`，方便本機重啟後仍可讀回（正式環境請務必連接 Blob）。
 
 ## Vercel 部署所需環境變數
 
 | 變數 | 必填 | 說明 |
 | --- | --- | --- |
-| `BLOB_READ_WRITE_TOKEN` | 建議必填 | Vercel Blob 讀寫權杖（Vercel Dashboard → Storage → Blob → 建立後取得）。未設定時資料只留在記憶體／`/tmp`，重啟可能遺失。 |
+| `BLOB_READ_WRITE_TOKEN` | 選填 | 在 Vercel 以外環境使用的 Blob 讀寫權杖；Vercel 上已連接商店時改走 OIDC，不需設定。 |
 | `GOOGLE_CLIENT_ID` | 選填 | Google OAuth Client ID。未設定時登入頁 Google 按鈕顯示「尚未設定」。 |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | 選填 | Google OAuth Client Secret，換 token 時使用。 |
 | `LINE_CHANNEL_ID` | 選填 | LINE Login Channel ID。未設定時登入頁 LINE 按鈕顯示「尚未設定」。 |

@@ -59,7 +59,7 @@ if (loading) return <main style={{ maxWidth: 720, margin: '0 auto', padding: 24}
 if (!me) return <LoginView msg={msg} setMsg={setMsg} oauthCfg={oauthCfg} onDone={async () => { const m = await fetch('/api/auth/me').then((r) => r.json()); if (m.account) { setMe(m.account); await loadState();}}} />;
 if (me.role === 'pending') return (
 <main style={{ maxWidth: 720, margin: '0 auto', padding: 24}}>
-<h1>餐廳營運查核</h1>
+<h1>開店通 OpenCheck</h1>
 <div className="card"><p>嗨，{me.name}（{me.email}）</p><p>你的帳號為「等待指派權限」，請等待老闆在設定頁指派為店長或員工後再使用。</p>
 <button className="ghost" onClick={async () => { await api('/api/auth/logout', {}); setMe(null);}}>登出</button></div>
 </main>
@@ -90,7 +90,7 @@ window.location.href = url;
 }
 return (
 <main style={{ maxWidth: 480, margin: '0 auto', padding: 24}}>
-<h1>餐廳營運查核</h1>
+<h1>開店通 OpenCheck</h1>
 <p className="muted">開店、打烊、異狀與營運紀錄，一站管理。</p>
 <div className="card">
 <div style={{ display: 'flex', gap: 8, marginBottom: 12}}>
@@ -123,7 +123,7 @@ const tabs: [string, string][] = [['today', '今日總覽'], ['open', '開店檢
 return (
 <main style={{ maxWidth: 820, margin: '0 auto', padding: 16}}>
 <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap'}}>
-<h1 style={{ fontSize: 22, margin: '8px 0'}}>餐廳營運查核</h1>
+<h1 style={{ fontSize: 22, margin: '8px 0'}}>開店通 OpenCheck</h1>
 <div style={{ display: 'flex', gap: 8, alignItems: 'center'}}>
 <span>{me.name} · {ROLE_LABEL[me.role as Role]}</span>
 <button className="ghost small" onClick={async () => { await api('/api/auth/logout', {}); setMe(null);}}>登出</button>
