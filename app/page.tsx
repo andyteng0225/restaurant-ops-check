@@ -8,7 +8,8 @@ interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' 
 interface CheckRun { id: string; type: 'open' | 'close'; date: string; accountId: string; items: CheckItem[]; submittedAt: string;}
 interface Incident { id: string; date: string; area: string; severity: 'low' | 'medium' | 'high'; description: string; status: 'open' | 'resolved'; createdAt: string;}
 interface DayRecord { id: string; date: string; revenue: number; guests: number; orders: number; note: string;}
-interface StateData { account: Account; templates: { open: TemplateItem[]; close: TemplateItem[]}; checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[]; members: Account[]; settings: { googleClientId: string; lineChannelId: string};}
+interface Pairing { code: string; role: 'manager' | 'staff'; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null;}
+interface StateData { account: Account; templates: { open: TemplateItem[]; close: TemplateItem[]}; checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[]; members: Account[]; settings: { googleClientId: string; lineChannelId: string}; pairings: Pairing[];}
 
 const ROLE_LABEL: Record<Role, string> = { owner: '老闆', manager: '店長', staff: '員工', pending: '等待指派權限'};
 const SEV_LABEL = { low: '低', medium: '中', high: '高'};
@@ -64,14 +65,33 @@ setLoading(false);
 
 if (loading) return <main style={{ maxWidth: 720, margin: '0 auto', padding: 24}}><p>載入中…</p></main>;
 if (!me) return <LoginView msg={msg} setMsg={setMsg} oauthCfg={oauthCfg} onDone={async () => { const m = await fetch('/api/auth/me').then((r) => r.json()); if (m.account) { setMe(m.account); await loadState();}}} />;
-if (me.role === 'pending') return (
+if (me.role === 'pending') return <PendingView me={me} setMe={setMe} reload={loadState} />;
+return <MainView me={me} data={data} tab={tab} setTab={setTab} msg={msg} setMsg={setMsg} reload={loadState} setMe={setMe} />;
+}
+
+function PendingView({ me, setMe, reload }: any) {
+const [code, setCode] = useState(''); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
+async function redeem() {
+setErr(''); setOk('');
+try {
+const j = await api('/api/pairings/redeem', { code });
+setOk(`配對成功，已取得「${ROLE_LABEL[j.account.role as Role]}」權限，正在進入…`);
+await reload();
+} catch (e: any) { setErr(e.message); }
+}
+return (
 <main style={{ maxWidth: 720, margin: '0 auto', padding: 24}}>
 <h1>開店通 OpenCheck</h1>
 <div className="card"><p>嗨，{me.name}（{me.email}）</p><p>你的帳號為「等待指派權限」，請等待老闆在設定頁指派為店長或員工後再使用。</p>
+<p>或者向老闆索取 6 位數配對碼，輸入後即可自動取得權限：</p>
+<label>6 位數配對碼</label>
+<input value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErr(''); setOk(''); }} inputMode="numeric" placeholder="例如 123456" style={{ marginBottom: 8, letterSpacing: 4, fontSize: 18 }} />
+<button className="primary" onClick={redeem}>確認配對</button>
+{err && <p style={{ color: '#dc2626'}}>{err}</p>}
+{ok && <p style={{ color: '#16a34a'}}>{ok}</p>}
 <button className="ghost" onClick={async () => { await api('/api/auth/logout', {}); setMe(null);}}>登出</button></div>
 </main>
 );
-return <MainView me={me} data={data} tab={tab} setTab={setTab} msg={msg} setMsg={setMsg} reload={loadState} setMe={setMe} />;
 }
 
 function LoginView({ msg, setMsg, oauthCfg, onDone}: any) {
@@ -285,6 +305,8 @@ function SettingsView({ me, data, reload, setMsg}: any) {
 const isOwner = me.role === 'owner';
 const [newOpen, setNewOpen] = useState(''); const [newClose, setNewClose] = useState('');
 const [googleId, setGoogleId] = useState(data.settings.googleClientId || ''); const [lineId, setLineId] = useState(data.settings.lineChannelId || ''); const [saved, setSaved] = useState(false);
+const [memberSaved, setMemberSaved] = useState(false);
+const [newPairRole, setNewPairRole] = useState<'manager' | 'staff'>('manager'); const [newPairName, setNewPairName] = useState(''); const [newPairing, setNewPairing] = useState<any>(null);
 async function tplAction(type: string, action: string, item?: any, label?: string) {
 try {
 if (action === 'add') await api('/api/templates', { type, label});
@@ -312,15 +334,32 @@ return (
 <div key={m.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #eee', flexWrap: 'wrap'}}>
 <span style={{ flex: 1}}>{m.name}（{m.email}）· {ROLE_LABEL[m.role]} {!m.active? '· 已停用': ''}</span>
 {isOwner && m.id!== me.id && <>
-<select value={m.role} onChange={async (e) => { try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 140}}>
+<select value={m.role} onChange={async (e) => { setMemberSaved(false); try { await api('/api/members', { id: m.id, role: e.target.value}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}} style={{ width: 140}}>
 <option value="pending">等待指派權限</option><option value="staff">員工</option><option value="manager">店長</option><option value="owner">老闆</option>
 </select>
-<button className="ghost small" onClick={async () => { try { await api('/api/members', { id: m.id, active:!m.active}, 'PATCH'); await reload();} catch (err: any) { setMsg(err.message);}}}>{m.active? '停用': '啟用'}</button>
+<button className="ghost small" onClick={async () => { setMemberSaved(false); try { await api('/api/members', { id: m.id, active:!m.active}, 'PATCH'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>{m.active? '停用': '啟用'}</button>
+<button className="ghost small" onClick={async () => { if (!window.confirm(`確定要刪除 ${m.name}（${m.email}）嗎？刪除後該帳號將無法再登入。`)) return; setMemberSaved(false); try { await api('/api/members', { id: m.id }, 'DELETE'); setMemberSaved(true); await reload();} catch (err: any) { setMsg(err.message);}}}>刪除</button>
 </>}
 </div>
 ))}
 {!isOwner && <p className="muted">僅老闆可指派權限與停用帳號。</p>}
+{memberSaved && <p style={{ color: '#16a34a', marginTop: 8 }}>已儲存</p>}
 </div>
+{isOwner && <div className="card"><h2>新增成員（配對碼）</h2>
+<p className="muted">產生一組 6 位數字配對碼，抄給對方；對方註冊登入後在等待畫面輸入配對碼，就自動取得你設定的角色。配對碼只能用一次。</p>
+<div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center'}}>
+<select value={newPairRole} onChange={(e) => setNewPairRole(e.target.value as 'manager' | 'staff')} style={{ width: 110}}><option value="manager">店長</option><option value="staff">員工</option></select>
+<input value={newPairName} onChange={(e) => setNewPairName(e.target.value)} placeholder="成員名稱（選填）" style={{ flex: 1, minWidth: 140 }} />
+<button className="primary" onClick={async () => { try { const j = await api('/api/pairings', { role: newPairRole, name: newPairName }); setNewPairing(j.pairing); setNewPairName(''); await reload();} catch (e: any) { setMsg(e.message);}}}>新增配對碼</button>
+</div>
+{newPairing && <div style={{ marginTop: 12, padding: 12, border: '1px solid #16a34a', borderRadius: 8}}><p style={{ margin: 0 }}>配對碼（{ROLE_LABEL[newPairing.role as Role]}{newPairing.name? ` · ${newPairing.name}`: ''}）：</p><p style={{ fontSize: 32, letterSpacing: 8, margin: '4px 0', fontWeight: 700 }}>{newPairing.code}</p><p className="muted" style={{ margin: 0 }}>請把這組號碼告訴對方，只能用一次。</p></div>}
+<h3 style={{ marginTop: 16 }}>配對碼清單</h3>
+{(!data.pairings || data.pairings.length === 0) && <p className="muted">目前沒有配對碼。</p>}
+{[...(data.pairings || [])].reverse().map((p: Pairing) => {
+const usedBy = p.usedByAccountId? data.members.find((m: Account) => m.id === p.usedByAccountId): null;
+return <div key={p.code} style={{ borderTop: '1px solid #eee', padding: '8px 0', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center'}}><span style={{ fontSize: 18, letterSpacing: 3, fontWeight: 700 }}>{p.code}</span><span>{ROLE_LABEL[p.role]}{p.name? ` · ${p.name}`: ''}</span><span className="muted">{p.createdAt}</span><span style={{ color: p.usedByAccountId? '#666': '#16a34a'}}>{p.usedByAccountId? `已使用${usedBy? `（${usedBy.name}）`: ''}`: '未使用'}</span></div>;
+})}
+</div>}
 <div className="card"><h2>開店檢查表範本</h2>{tplList('open', newOpen, setNewOpen)}</div>
 <div className="card"><h2>打烊檢查表範本</h2>{tplList('close', newClose, setNewClose)}</div>
 {isOwner && <div className="card"><h2>第三方登入設定（僅老闆）</h2>

@@ -12,5 +12,6 @@ export async function GET() {
     checkRuns: data.checkRuns, incidents: data.incidents, dayRecords: data.dayRecords,
     members: r.role === 'owner' ? data.accounts.map(publicAccount) : data.accounts.filter((a) => a.active && a.role !== 'pending').map(publicAccount),
     settings: r.role === 'owner' ? { googleClientId: cfg.googleClientId, lineChannelId: cfg.lineChannelId } : { googleClientId: '', lineChannelId: '' },
+    pairings: r.role === 'owner' ? (data.pairings || []) : [],
   });
 }

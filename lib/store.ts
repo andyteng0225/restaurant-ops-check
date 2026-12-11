@@ -4,6 +4,8 @@ import path from 'path';
 // 資料結構：單一 JSON，保存 accounts / sessions / 範本 / 紀錄。
 export type Role = 'owner' | 'manager' | 'staff' | 'pending';
 export interface Account { id: string; email: string; name: string; passwordHash: string; salt: string; role: Role; active: boolean; provider?: 'email' | 'google' | 'line'; lineUserId?: string; createdAt: string; }
+// 配對碼：老闆新增成員時產生，6 位數字、一次使用；pending 帳號輸入後自動取得對應角色。
+export interface Pairing { code: string; role: 'manager' | 'staff'; name: string; createdBy: string; usedByAccountId: string | null; createdAt: string; usedAt: string | null; }
 export interface Session { token: string; accountId: string; expiresAt: string; }
 export interface TemplateItem { id: string; label: string; enabled: boolean; order: number; }
 export interface CheckItem { templateId: string; label: string; status: 'ok' | 'issue' | 'na'; note: string; }
@@ -15,6 +17,7 @@ export interface StoreData {
   templates: { open: TemplateItem[]; close: TemplateItem[] };
   checkRuns: CheckRun[]; incidents: Incident[]; dayRecords: DayRecord[];
   settings: { googleClientId: string; lineChannelId: string };
+  pairings: Pairing[];
 }
 
 const OPEN_DEFAULT = ['店內外環境清潔完成，地面無垃圾雜物','招牌、燈光、空調、音響設備正常運作','收銀機、POS 系統與發票機正常','今日菜單、特餐與售完品項已確認','食材備料充足，效期與冷藏溫度正常','餐具、杯具、紙巾等耗材補充完成','員工出勤確認，制服儀容整齊','洗手間清潔完成，備品充足','開店前安全檢查：瓦斯、電源、消防設備正常','今日營業目標與注意事項已向團隊說明'];
@@ -29,6 +32,7 @@ export function defaultData(): StoreData {
     },
     checkRuns: [], incidents: [], dayRecords: [],
     settings: { googleClientId: '', lineChannelId: '' },
+    pairings: [],
   };
 }
 
